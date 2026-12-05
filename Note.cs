@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace PriseDeNotes;
@@ -163,7 +163,11 @@ public sealed class Note
 
     public static string TitleFromContent(string content)
     {
-        var words = content.Split((char[]?)null, 6, StringSplitOptions.RemoveEmptyEntries);
+        // Le titre vient de la première ligne non vide : ce qui suit un saut de ligne n'en fait pas partie.
+        var firstLine = content
+            .Split(new[] { '\r', '\n', '\v', '\f', '\u2028', '\u2029' }, StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "";
+        var words = firstLine.Split((char[]?)null, 6, StringSplitOptions.RemoveEmptyEntries);
         return words.Length == 0 ? "Nouvelle note" : string.Join(" ", words.Take(5));
     }
 

@@ -3,7 +3,11 @@ namespace PriseDeNotes.Tests;
 public class NoteTests
 {
     [Theory]
-    [InlineData("  un deux\ttrois\nquatre cinq six sept", "un deux trois quatre cinq")]
+    [InlineData("  un deux\ttrois quatre cinq six sept", "un deux trois quatre cinq")]
+    [InlineData("un deux\ntrois quatre", "un deux")]
+    [InlineData("Courses\rlait oeufs", "Courses")]
+    [InlineData("Titre\r\nsuite", "Titre")]
+    [InlineData("\n  \r\n  Premier mot\nsuite", "Premier mot")]
     [InlineData("seul", "seul")]
     [InlineData("", "Nouvelle note")]
     [InlineData("   \n\t ", "Nouvelle note")]
