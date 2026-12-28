@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>PriseDeNotes.Wpf</RootNamespace>
+    <AssemblyName>PriseDeNotes.Wpf</AssemblyName>
+    <ApplicationIcon>..\..\Assets\AppIcon.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
+    <Version>2.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\Assets\AppIcon.ico" Link="AppIcon.ico" />
+    <Using Include="System.IO" />
+    <InternalsVisibleTo Include="PriseDeNotes.Wpf.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -24,6 +24,9 @@
     <Compile Remove="PriseDeNotes.Tests\**" />
     <EmbeddedResource Remove="PriseDeNotes.Tests\**" />
     <None Remove="PriseDeNotes.Tests\**" />
+    <Compile Remove="Wpf\**" />
+    <EmbeddedResource Remove="Wpf\**" />
+    <None Remove="Wpf\**" />
     <InternalsVisibleTo Include="PriseDeNotes.Tests" />
   </ItemGroup>
 

@@ -49,7 +49,33 @@ Nécessite le [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/fr-fr/downlo
 | `Ctrl` + `F` | recherche |
 | `Ctrl` + `T` | nouvel onglet |
 
-## Compilation et exécution
+## Version 2 (WPF)
+
+Le dossier [`Wpf`](Wpf) contient la réécriture en WPF, sans Windows Forms ni RichEdit. Elle a son propre format
+et son propre dossier, `%APPDATA%\PriseDeNotes2` : elle ne lit ni ne modifie les notes de la version 1.
+
+```
+dotnet run --project Wpf/App                      # lancer
+dotnet run --project Wpf/App -- --data <dossier>  # avec un autre dossier de notes
+dotnet test Wpf/Tests
+```
+
+| Touche | Action |
+| --- | --- |
+| `Ctrl+F` · `Ctrl+R` ou `Ctrl+H` | rechercher · remplacer (casse, mot entier, expression régulière) |
+| `F3` · `Maj+F3` | résultat suivant · précédent |
+| `Ctrl+Maj+F` · `Ctrl+G` | chercher dans toutes les notes · aller à la ligne |
+| `Ctrl+Z` · `Ctrl+Y` | annuler · rétablir |
+| `Ctrl+Maj+V` | coller sans mise en forme |
+| `Ctrl+D` · `Ctrl+Maj+K` · `Alt+↑` / `Alt+↓` | dupliquer · supprimer · déplacer les lignes |
+| `Tab` · `Maj+Tab` | décaler les lignes sélectionnées |
+| `Ctrl+O` · `Ctrl+Maj+S` · `Ctrl+P` | ouvrir un texte · exporter (txt, rtf) · imprimer |
+| `Ctrl+molette` · `Ctrl+0` | zoom |
+| `F5` · `F7` · `Alt+Z` | date et heure · correcteur · retour à la ligne |
+
+Une note est un dossier `notes\<id>\` : `note.json` (texte et mise en forme lisibles) et ses images PNG.
+
+## Compilation et exécution (version 1)
 
 Il faut le SDK **.NET 8** (cible `net8.0-windows`, Windows Forms).
 

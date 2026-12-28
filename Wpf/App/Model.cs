@@ -1,0 +1,165 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
+
+namespace PriseDeNotes.Wpf;
+
+public abstract class Observable : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    protected void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+}
+
+/// <summary>Un morceau de ligne : du texte avec sa mise en forme, une image, ou un saut de ligne simple.</summary>
+public sealed record InlineModel
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Text { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Image { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Break { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Bold { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Italic { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Underline { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Strike { get; init; }
+    // null = valeur par défaut de la note.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Font { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? Size { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Color { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Back { get; init; }
+}
+
+/// <summary>Un paragraphe (« p ») ou une liste (« ul », « ol ») dont chaque élément contient des blocs.</summary>
+public sealed class BlockModel
+{
+    public string Type { get; set; } = "p";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Align { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<InlineModel>? Inlines { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<List<BlockModel>>? Items { get; set; }
+
+    /// <summary>Les paragraphes du bloc, listes comprises.</summary>
+    public IEnumerable<BlockModel> Paragraphs() =>
+        Type == "p" ? new[] { this } : (Items ?? new()).SelectMany(i => i).SelectMany(b => b.Paragraphs());
+}
+
+public sealed class NoteTab : Observable
+{
+    private string _title = "Onglet 1";
+    private bool _renaming;
+
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Title { get => _title; set => Set(ref _title, value); }
+    /// <summary>Texte brut : recherche, titre automatique et compteurs.</summary>
+    public string Text { get; set; } = "";
+    public List<BlockModel> Blocks { get; set; } = new();
+
+    [JsonIgnore] public bool Renaming { get => _renaming; set => Set(ref _renaming, value); }
+
+    public IEnumerable<string> ImageIds() => Blocks.SelectMany(b => b.Paragraphs())
+        .SelectMany(p => p.Inlines ?? new()).Where(i => i.Image is not null).Select(i => i.Image!);
+}
+
+public sealed class Note : Observable
+{
+    public const string DefaultBack = "#1E1E1E";
+    private string _title = "Nouvelle note";
+    private string _back = DefaultBack;
+    private bool _renaming;
+    private DateTime _modified = DateTime.Now;
+
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Title { get => _title; set => Set(ref _title, value); }
+    /// <summary>Titre tiré de la première ligne tant qu'il n'a pas été saisi à la main.</summary>
+    public bool AutoTitle { get; set; } = true;
+    public string BackColor { get => _back; set => Set(ref _back, value); }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime ModifiedAt { get => _modified; set => Set(ref _modified, value); }
+    public Guid ActiveTabId { get; set; }
+    public List<NoteTab> Tabs { get; set; } = new();
+
+    [JsonIgnore] public bool Renaming { get => _renaming; set => Set(ref _renaming, value); }
+    [JsonIgnore] public NoteTab ActiveTab => Tabs.FirstOrDefault(t => t.Id == ActiveTabId) ?? Tabs[0];
+    [JsonIgnore] public string Preview => string.Join("\n", Tabs.Select(t => t.Text.Trim('\n', ' ', '\uFFFC')))
+        is var s && s.Length > 400 ? s[..400] + "…" : s;
+
+    public static Note Create()
+    {
+        var note = new Note();
+        note.Normalize();
+        return note;
+    }
+
+    /// <summary>Remet d'aplomb un fichier édité à la main : champs absents, onglets sans identifiant ou en double.</summary>
+    public void Normalize()
+    {
+        if (Id == Guid.Empty) Id = Guid.NewGuid();
+        if (string.IsNullOrWhiteSpace(Title)) Title = "Sans titre";
+        BackColor ??= DefaultBack;
+        Tabs ??= new();
+        Tabs.RemoveAll(t => t is null);
+        if (Tabs.Count == 0) Tabs.Add(new NoteTab());
+        var seen = new HashSet<Guid>();
+        foreach (var tab in Tabs)
+        {
+            if (tab.Id == Guid.Empty || !seen.Add(tab.Id)) { tab.Id = Guid.NewGuid(); seen.Add(tab.Id); }
+            if (string.IsNullOrWhiteSpace(tab.Title)) tab.Title = NextTabTitle();
+            tab.Text ??= "";
+            tab.Blocks = Clean(tab.Blocks);
+        }
+        ActiveTabId = ActiveTab.Id;
+    }
+
+    private static List<BlockModel> Clean(List<BlockModel>? blocks)
+    {
+        var kept = (blocks ?? new()).Where(b => b is not null).ToList();
+        foreach (var b in kept)
+        {
+            b.Inlines?.RemoveAll(i => i is null);
+            if (b.Items is not null) b.Items = b.Items.Where(i => i is not null).Select(Clean).ToList();
+        }
+        return kept;
+    }
+
+    public string NextTabTitle()
+    {
+        int n = 1;
+        while (Tabs.Any(t => string.Equals(t.Title, $"Onglet {n}", StringComparison.OrdinalIgnoreCase))) n++;
+        return $"Onglet {n}";
+    }
+
+    public bool Matches(string query) => Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+        || Tabs.Any(t => t.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                      || t.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase));
+
+    public static string TitleFrom(string text)
+    {
+        var line = text.Replace("\uFFFC", " ").Split('\n').FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "";
+        var words = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var title = string.Join(" ", words.Take(5));
+        return title.Length == 0 ? "Nouvelle note" : title.Length > 60 ? title[..60] : title;
+    }
+
+    public static int CountWords(string text) =>
+        text.Replace("\uFFFC", " ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+}
+
+public sealed class Settings
+{
+    public double Width { get; set; } = 1180;
+    public double Height { get; set; } = 740;
+    public double? Left { get; set; }
+    public double? Top { get; set; }
+    public bool Maximized { get; set; }
+    public double SidebarWidth { get; set; } = 270;
+    public bool ConfirmDelete { get; set; } = true;
+    public bool LineNumbers { get; set; } = true;
+    public bool WordWrap { get; set; } = true;
+    public bool SpellCheck { get; set; }
+    public double Zoom { get; set; } = 1;
+    public Guid LastNote { get; set; }
+    public List<Guid> Order { get; set; } = new();
+}

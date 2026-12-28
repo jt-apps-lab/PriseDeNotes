@@ -1,0 +1,24 @@
+<Border x:Class="PriseDeNotes.Wpf.FindBar" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="8,6">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+    <TextBox x:Name="Query" Tag="Rechercher" AutomationProperties.Name="Rechercher" MaxWidth="520" HorizontalAlignment="Stretch"/>
+    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0">
+      <ToggleButton x:Name="MatchCase" Content="Aa" ToolTip="Respecter la casse"/>
+      <ToggleButton x:Name="WholeWord" Content="Mot" ToolTip="Mot entier"/>
+      <ToggleButton x:Name="UseRegex" Content=".*" ToolTip="Expression régulière ($1, \n et \t dans le remplacement)"/>
+      <TextBlock x:Name="Count" Width="120" TextAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextDim}"
+                 AutomationProperties.LiveSetting="Polite"/>
+      <Button Content="&#x2191;" ToolTip="Précédent  (Maj+F3)" Click="Previous_Click" AutomationProperties.Name="Résultat précédent"/>
+      <Button Content="&#x2193;" ToolTip="Suivant  (F3)" Click="Next_Click" AutomationProperties.Name="Résultat suivant"/>
+      <Button Content="&#x2715;" ToolTip="Fermer  (Échap)" Click="Close_Click" AutomationProperties.Name="Fermer la recherche"/>
+    </StackPanel>
+    <TextBox x:Name="With" Grid.Row="1" Tag="Remplacer par" AutomationProperties.Name="Remplacer par" Margin="0,6,0,0" MaxWidth="520"/>
+    <StackPanel x:Name="ReplaceButtons" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="6,6,0,0">
+      <Button Content="Remplacer" Click="Replace_Click"/>
+      <Button Content="Tout remplacer" Click="ReplaceAll_Click"/>
+    </StackPanel>
+  </Grid>
+</Border>
