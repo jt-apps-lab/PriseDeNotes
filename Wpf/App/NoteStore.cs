@@ -139,7 +139,13 @@ public sealed class NoteStore
         else Directory.Delete(folder, recursive: true);
     }
 
-    public Settings LoadSettings() => (File.Exists(_settings) ? Read<Settings>(_settings) : null) ?? new Settings();
+    public Settings LoadSettings()
+    {
+        var settings = (File.Exists(_settings) ? Read<Settings>(_settings) : null) ?? new Settings();
+        settings.Order ??= new();
+        settings.Presets ??= new();
+        return settings;
+    }
     public void SaveSettings(Settings s) => WriteAtomic(_settings, JsonSerializer.SerializeToUtf8Bytes(s, Json));
 
     // ───────────── Archives ─────────────

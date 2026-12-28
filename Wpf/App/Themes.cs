@@ -32,14 +32,18 @@ public static class Themes
 
     public static readonly Paper[] Papers =
     {
-        new("jaune", "Jaune", "#FFF9DC", "#FFF0A8", "#2E2A1A", "#4A3F17"),
-        new("orange", "Orange", "#FFF0E0", "#FFDDB8", "#33251A", "#553618"),
-        new("vert", "Vert", "#EDF8EC", "#CFEBD0", "#1B2A1F", "#22402B"),
-        new("turquoise", "Turquoise", "#E6F6F5", "#C2E8E5", "#182A2A", "#1C4343"),
-        new("bleu", "Bleu", "#EAF4FC", "#CDE4F7", "#1A2733", "#1F3A52"),
-        new("violet", "Violet", "#F3EDFA", "#E0D2F3", "#271F33", "#3F2C57"),
-        new("rose", "Rose", "#FDEEF3", "#F9D3DE", "#301E26", "#4E2836"),
-        new("gris", "Gris", "#F4F4F2", "#E2E2DE", "#28282B", "#3A3A3E"),
+        new("rouge", "Rouge", "#FDECEA", "#F8C9C4", "#421F1F", "#5A2626"),
+        new("orange", "Orange", "#FFF0E0", "#FFDDB8", "#422D19", "#553618"),
+        new("jaune", "Jaune", "#FFF9DC", "#FFF0A8", "#3A3218", "#4A3F17"),
+        new("citron", "Citron", "#F7FBDD", "#E6F2A2", "#2C3416", "#3C4718"),
+        new("vert", "Vert", "#EDF8EC", "#CFEBD0", "#1F3525", "#22402B"),
+        new("turquoise", "Turquoise", "#E6F6F5", "#C2E8E5", "#1A3636", "#1C4343"),
+        new("bleu", "Bleu", "#EAF4FC", "#CDE4F7", "#1D3143", "#1F3A52"),
+        new("indigo", "Indigo", "#ECEEFC", "#CFD5F7", "#232A4A", "#2C3663"),
+        new("violet", "Violet", "#F3EDFA", "#E0D2F3", "#342645", "#3F2C57"),
+        new("rose", "Rose", "#FDEEF3", "#F9D3DE", "#3F232E", "#4E2836"),
+        new("brun", "Brun", "#F5EEE8", "#E3D3C5", "#362A22", "#4A392D"),
+        new("gris", "Gris", "#F4F4F2", "#E2E2DE", "#303034", "#3A3A3E"),
     };
 
     public static Theme Current { get; private set; } = All[0];

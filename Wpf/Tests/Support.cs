@@ -18,8 +18,11 @@ internal static class Sta
         var ready = new TaskCompletionSource<Dispatcher>();
         var thread = new Thread(() =>
         {
-            var app = new App { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
-            app.InitializeComponent();
+            // Surtout pas « new App() » : WPF lancerait son démarrage, donc la vraie fenêtre sur les vraies notes.
+            var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary
+                { Source = new Uri("/PriseDeNotes.Wpf;component/Theme.xaml", UriKind.Relative) });
+            Themes.Apply("Graphite");
             ready.SetResult(Dispatcher.CurrentDispatcher);
             Dispatcher.Run();
         }) { IsBackground = true };

@@ -166,6 +166,8 @@ public sealed class Settings
     public bool SpellCheck { get; set; }
     public double Zoom { get; set; } = 1;
     public string Theme { get; set; } = "Graphite";
+    /// <summary>Préréglages de couleur modifiés : palette, puis case d'origine, puis « #RRVVBB ».</summary>
+    public Dictionary<string, Dictionary<string, string>> Presets { get; set; } = new();
     public Guid LastNote { get; set; }
     public List<Guid> Order { get; set; } = new();
 }

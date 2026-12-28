@@ -219,12 +219,24 @@ public partial class MainWindow : Window
         RightButton.Click += (_, _) => Execute(EditingCommands.AlignRight);
         BulletButton.Click += (_, _) => Execute(EditingCommands.ToggleBullets);
         NumberButton.Click += (_, _) => Execute(EditingCommands.ToggleNumbering);
-        InkButton.Click += (_, _) => Ui.PickColor(InkButton, Ui.Inks(DocumentCodec.IsLight(Themes.PaperOf(_note.BackColor))),
-            c => { Editor.SetInk(ToColor(c)); Editor.Box.Focus(); });
-        HighlightButton.Click += (_, _) => Ui.PickColor(HighlightButton, Ui.Inks(false),
-            c => { Editor.SetHighlight(ToColor(c)); Editor.Box.Focus(); });
-        BackButton.Click += (_, _) => Ui.PickColor(BackButton, Ui.Papers(), SetBackground);
+        InkButton.Click += (_, _) => PickColor(InkButton, Palette.Ink(DocumentCodec.IsLight(Themes.PaperOf(_note.BackColor))),
+            Chosen(TextElement.ForegroundProperty), c => Editor.SetInk(ToColor(c)));
+        HighlightButton.Click += (_, _) => PickColor(HighlightButton, Palette.Highlight(),
+            Chosen(TextElement.BackgroundProperty), c => Editor.SetHighlight(ToColor(c)));
+        BackButton.Click += (_, _) => PickColor(BackButton, Palette.Paper(), _note.BackColor, SetBackground);
     }
+
+    private void PickColor(UIElement under, Palette palette, string? current, Action<string?> pick) =>
+        new ColorPopup(under, palette, _settings, current, value =>
+        {
+            pick(value);
+            SaveSettings();
+            Editor.Box.Focus();
+        }).IsOpen = true;
+
+    /// <summary>Couleur de la sélection, pour marquer sa case dans la palette.</summary>
+    private string? Chosen(DependencyProperty property) =>
+        Editor.Box.Selection.GetPropertyValue(property) is SolidColorBrush { Color: { A: > 0 } c } ? DocumentCodec.Hex(c) : null;
 
     private static Color? ToColor(string? hex) => hex is null ? null : DocumentCodec.ParseColor(hex, Colors.Gray);
 

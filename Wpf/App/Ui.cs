@@ -67,64 +67,6 @@ internal static class Ui
         };
     }
 
-    private static readonly string[] Bright =
-    {
-        "#E2E2E2", "#A0A0A0", "#F28B82", "#FFB074", "#FFF475", "#CCFF90", "#81C995",
-        "#A7FFEB", "#78D9EC", "#8AB4F8", "#C58AF9", "#FF8BCB",
-    };
-    private static readonly string[] Deep =
-    {
-        "#1A1A1A", "#5F6368", "#B3261E", "#9A5B00", "#7A6A00", "#2E7D32", "#00695C",
-        "#00708A", "#1565C0", "#6A1B9A", "#AD1457", "#5D4037",
-    };
-
-    /// <summary>Couleurs vives sur papier foncé, profondes sur papier clair.</summary>
-    public static IEnumerable<(string Value, string Label, Color Color)> Inks(bool deep) =>
-        (deep ? Deep : Bright).Select(h => (h, h, DocumentCodec.ParseColor(h, Colors.Gray)));
-
-    public static IEnumerable<(string Value, string Label, Color Color)> Papers() =>
-        Themes.Papers.Select(p => (p.Name, p.Label, Themes.PaperOf(p.Name)));
-
-    /// <summary>Palette sous un bouton. <paramref name="pick"/> reçoit la valeur choisie, ou null pour « par défaut ».</summary>
-    public static void PickColor(UIElement under, IEnumerable<(string Value, string Label, Color Color)> colors, Action<string?> pick)
-    {
-        var popup = new Popup { PlacementTarget = under, StaysOpen = false, AllowsTransparency = true };
-        void Choose(string? value) { popup.IsOpen = false; pick(value); }
-        var grid = new UniformGrid { Columns = 6 };
-        foreach (var (value, label, color) in colors)
-        {
-            var swatch = new Button
-            {
-                Background = new SolidColorBrush(color), Width = 28, Height = 28, Margin = new Thickness(2), ToolTip = label,
-                BorderBrush = (Brush)Application.Current.Resources["ThumbHover"],
-            };
-            System.Windows.Automation.AutomationProperties.SetName(swatch, "Couleur " + label);
-            swatch.Click += (_, _) => Choose(value);
-            grid.Children.Add(swatch);
-        }
-        var none = new Button { Content = "Par défaut" };
-        none.Click += (_, _) => Choose(null);
-        var custom = new TextBox { Tag = "#RRVVBB", Width = 100, Margin = new Thickness(6, 0, 0, 0) };
-        custom.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Enter) return;
-            var hex = custom.Text.Trim().TrimStart('#');
-            if (hex.Length == 6 && hex.All(Uri.IsHexDigit)) Choose("#" + hex.ToUpperInvariant());
-        };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 6, 2, 2) };
-        row.Children.Add(none);
-        row.Children.Add(custom);
-        var panel = new StackPanel();
-        panel.Children.Add(grid);
-        panel.Children.Add(row);
-        popup.Child = new Border
-        {
-            Background = (Brush)Application.Current.Resources["Surface2"], BorderBrush = (Brush)Application.Current.Resources["Line"],
-            BorderThickness = new Thickness(1), Padding = new Thickness(6), Child = panel,
-        };
-        popup.IsOpen = true;
-    }
-
     /// <summary>Petite question à une ligne. Null si annulée.</summary>
     public static string? Ask(Window owner, string title, string label, string value = "")
     {
