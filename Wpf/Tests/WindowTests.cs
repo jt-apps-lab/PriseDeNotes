@@ -115,4 +115,68 @@ public class WindowTests
         Assert.False(w.Shortcut(Key.Z, ctrl, false));
         Assert.False(w.Shortcut(Key.A, ModifierKeys.None, true));
     });
+
+    [Fact]
+    public void Changer_de_theme_garde_le_texte_et_suit_les_papiers() => Open((w, t) =>
+    {
+        var editor = Named<NoteEditor>(w, "Editor");
+        editor.InsertText("bonjour");
+        w.SetBackground("vert");
+        foreach (var theme in Themes.All)
+        {
+            w.SetTheme(theme.Name);
+            Assert.Equal("bonjour", editor.Map.Text);
+            Assert.True(w.Commit());
+            var note = Assert.Single(t.Store.LoadAll());
+            // Ni l'encre ni le papier du thème ne se figent dans la note.
+            Assert.Null(Assert.Single(note.Tabs[0].Blocks[0].Inlines!).Color);
+            Assert.Equal("vert", note.BackColor);
+            Assert.Equal(theme.Name, t.Store.LoadSettings().Theme);
+            Assert.Equal(theme.Dark, !DocumentCodec.IsLight(Themes.PaperOf("vert")));
+        }
+        w.SetTheme("inconnu");
+        Assert.Equal("Graphite", Themes.Current.Name);
+    });
+
+    [Fact]
+    public void Un_texte_surligne_reste_lisible_dans_tous_les_themes() => Open((w, _) =>
+    {
+        var editor = Named<NoteEditor>(w, "Editor");
+        editor.InsertText("surligné");
+        editor.Box.SelectAll();
+        editor.SetHighlight(System.Windows.Media.Colors.Yellow);
+        foreach (var theme in Themes.All.Concat(Themes.All.Reverse()))
+        {
+            w.SetTheme(theme.Name);
+            var run = editor.Paragraphs[0].Inlines.OfType<System.Windows.Documents.Run>().First(r => r.Text.Length > 0);
+            Assert.False(DocumentCodec.IsLight(((System.Windows.Media.SolidColorBrush)run.Foreground).Color), theme.Name);
+        }
+        w.SetTheme("Graphite");
+    });
+
+    [Fact]
+    public void Contrastes_suffisants_dans_chaque_theme() => Sta.Run(() =>
+    {
+        static double Light(System.Windows.Media.Color c)
+        {
+            static double F(byte v) { var x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+            return 0.2126 * F(c.R) + 0.7152 * F(c.G) + 0.0722 * F(c.B);
+        }
+        static double Ratio(System.Windows.Media.Color a, System.Windows.Media.Color b)
+        {
+            var (x, y) = (Light(a), Light(b));
+            return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+        }
+        foreach (var theme in Themes.All)
+        {
+            Themes.Apply(theme.Name);
+            var c = Themes.Keys.Zip(theme.Colors).ToDictionary(p => p.First, p => DocumentCodec.ParseColor(p.Second, default));
+            foreach (var (ink, back) in new[] { ("Text", "Surface"), ("Text", "Surface2"), ("Text", "Selected"), ("Text", "Hover"), ("TextDim", "Surface"), ("TextDim", "Surface2") })
+                Assert.True(Ratio(c[ink], c[back]) >= 4.5, $"{theme.Name} : {ink} sur {back} = {Ratio(c[ink], c[back]):0.0}");
+            foreach (var paper in Themes.Papers.Select(p => p.Name).Append(null))
+                foreach (var back in new[] { Themes.PaperOf(paper), theme.Chips ? Themes.ChipOf(paper) : Themes.PaperOf(paper) })
+                    Assert.True(Ratio(DocumentCodec.InkFor(back), back) >= 7, $"{theme.Name} : papier {paper}");
+        }
+        Themes.Apply("Graphite");
+    });
 }

@@ -10,12 +10,19 @@ namespace PriseDeNotes.Wpf;
 
 internal static class Ui
 {
-    /// <summary>Barre de titre sombre. Seul appel natif de l'application : WPF n'a pas d'équivalent en .NET 8.</summary>
-    public static void DarkTitleBar(Window window) => window.SourceInitialized += (_, _) =>
+    /// <summary>Barre de titre claire ou sombre selon le thème. Seul appel natif : WPF n'a pas d'équivalent en .NET 8.</summary>
+    public static void TitleBar(Window window)
     {
-        int on = 1;
-        _ = DwmSetWindowAttribute(new WindowInteropHelper(window).Handle, 20, ref on, sizeof(int));
-    };
+        void Paint()
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            int dark = Themes.Current.Dark ? 1 : 0;
+            if (handle != IntPtr.Zero) _ = DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
+        }
+        window.SourceInitialized += (_, _) => Paint();
+        Themes.Changed += Paint;
+        window.Closed += (_, _) => Themes.Changed -= Paint;
+    }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
@@ -60,33 +67,39 @@ internal static class Ui
         };
     }
 
-    private static readonly string[] Inks =
+    private static readonly string[] Bright =
     {
-        "#E2E2E2", "#A0A0A0", "#1A1A1A", "#F28B82", "#FBBC04", "#FFF475", "#CCFF90",
-        "#81C995", "#A7FFEB", "#78D9EC", "#8AB4F8", "#C58AF9", "#FF8BCB", "#D7AEFB",
+        "#E2E2E2", "#A0A0A0", "#F28B82", "#FFB074", "#FFF475", "#CCFF90", "#81C995",
+        "#A7FFEB", "#78D9EC", "#8AB4F8", "#C58AF9", "#FF8BCB",
     };
-    private static readonly string[] Backs =
+    private static readonly string[] Deep =
     {
-        "#1E1E1E", "#2B2B2B", "#3B2323", "#3B3320", "#26361F", "#1F3636", "#1F2D3D",
-        "#2F2540", "#3A2233", "#FFFFFF", "#FFF9DB", "#E8F5E9", "#E3F2FD", "#FCE4EC",
+        "#1A1A1A", "#5F6368", "#B3261E", "#9A5B00", "#7A6A00", "#2E7D32", "#00695C",
+        "#00708A", "#1565C0", "#6A1B9A", "#AD1457", "#5D4037",
     };
 
-    /// <summary>Palette de couleurs sous un bouton. <paramref name="pick"/> reçoit null pour « couleur par défaut ».</summary>
-    public static void PickColor(UIElement under, bool background, Action<Color?> pick)
+    /// <summary>Couleurs vives sur papier foncé, profondes sur papier clair.</summary>
+    public static IEnumerable<(string Value, string Label, Color Color)> Inks(bool deep) =>
+        (deep ? Deep : Bright).Select(h => (h, h, DocumentCodec.ParseColor(h, Colors.Gray)));
+
+    public static IEnumerable<(string Value, string Label, Color Color)> Papers() =>
+        Themes.Papers.Select(p => (p.Name, p.Label, Themes.PaperOf(p.Name)));
+
+    /// <summary>Palette sous un bouton. <paramref name="pick"/> reçoit la valeur choisie, ou null pour « par défaut ».</summary>
+    public static void PickColor(UIElement under, IEnumerable<(string Value, string Label, Color Color)> colors, Action<string?> pick)
     {
         var popup = new Popup { PlacementTarget = under, StaysOpen = false, AllowsTransparency = true };
-        void Choose(Color? c) { popup.IsOpen = false; pick(c); }
-        var grid = new UniformGrid { Columns = 7 };
-        foreach (var hex in background ? Backs : Inks)
+        void Choose(string? value) { popup.IsOpen = false; pick(value); }
+        var grid = new UniformGrid { Columns = 6 };
+        foreach (var (value, label, color) in colors)
         {
-            var color = DocumentCodec.ParseColor(hex, Colors.Gray);
             var swatch = new Button
             {
-                Background = new SolidColorBrush(color), Width = 28, Height = 28, Margin = new Thickness(2), ToolTip = hex,
-                BorderBrush = (Brush)Application.Current.Resources["Line"],
+                Background = new SolidColorBrush(color), Width = 28, Height = 28, Margin = new Thickness(2), ToolTip = label,
+                BorderBrush = (Brush)Application.Current.Resources["ThumbHover"],
             };
-            System.Windows.Automation.AutomationProperties.SetName(swatch, "Couleur " + hex);
-            swatch.Click += (_, _) => Choose(color);
+            System.Windows.Automation.AutomationProperties.SetName(swatch, "Couleur " + label);
+            swatch.Click += (_, _) => Choose(value);
             grid.Children.Add(swatch);
         }
         var none = new Button { Content = "Par défaut" };
@@ -96,7 +109,7 @@ internal static class Ui
         {
             if (e.Key != Key.Enter) return;
             var hex = custom.Text.Trim().TrimStart('#');
-            if (hex.Length == 6 && hex.All(Uri.IsHexDigit)) Choose(DocumentCodec.ParseColor("#" + hex, Colors.Gray));
+            if (hex.Length == 6 && hex.All(Uri.IsHexDigit)) Choose("#" + hex.ToUpperInvariant());
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 6, 2, 2) };
         row.Children.Add(none);
@@ -131,7 +144,7 @@ internal static class Ui
             ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = owner.Background, Foreground = owner.Foreground, FontFamily = owner.FontFamily, FontSize = owner.FontSize,
         };
-        DarkTitleBar(window);
+        TitleBar(window);
         ok.Click += (_, _) => window.DialogResult = true;
         window.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
         return window.ShowDialog() == true ? box.Text : null;

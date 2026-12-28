@@ -1,6 +1,6 @@
 <Window x:Class="PriseDeNotes.Wpf.Overview" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Toutes les notes" Width="1040" Height="700" MinWidth="620" MinHeight="400"
-        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{StaticResource Window}" Foreground="{StaticResource Text}"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource Window}" Foreground="{DynamicResource Text}"
         FontFamily="Segoe UI" FontSize="13">
   <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="10">
@@ -14,13 +14,13 @@
       </StackPanel>
       <TextBox x:Name="Filter" Tag="Chercher dans toutes les notes" TextChanged="Filter_Changed" AutomationProperties.Name="Chercher"/>
     </DockPanel>
-    <TextBlock x:Name="Hint" DockPanel.Dock="Bottom" Margin="12,4,12,8" Foreground="{StaticResource TextDim}"/>
+    <TextBlock x:Name="Hint" DockPanel.Dock="Bottom" Margin="12,4,12,8" Foreground="{DynamicResource TextDim}"/>
     <ListBox x:Name="Cards" SelectionMode="Extended" Margin="6,0" MouseDoubleClick="Cards_DoubleClick" SelectionChanged="Cards_SelectionChanged"
              AutomationProperties.Name="Notes">
       <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
       <ListBox.ItemTemplate>
         <DataTemplate>
-          <Border Width="216" Height="150" Background="{Binding Back}" CornerRadius="3" Padding="10,8">
+          <Border Width="216" Height="150" Background="{Binding Back}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="3" Padding="10,8">
             <DockPanel>
               <TextBlock DockPanel.Dock="Top" Text="{Binding Note.Title}" Foreground="{Binding Ink}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
               <TextBlock DockPanel.Dock="Bottom" Text="{Binding Note.ModifiedAt, StringFormat='dd/MM/yyyy HH:mm'}" Foreground="{Binding Ink}" Opacity="0.6" FontSize="11"/>

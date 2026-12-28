@@ -40,8 +40,9 @@ public partial class MainWindow : Window
     {
         _store = store;
         _settings = store.LoadSettings();
+        Themes.Apply(_settings.Theme);
         InitializeComponent();
-        Ui.DarkTitleBar(this);
+        Ui.TitleBar(this);
 
         var order = _settings.Order.Select((id, i) => (id, i)).DistinctBy(x => x.id).ToDictionary(x => x.id, x => x.i);
         _all = store.LoadAll().OrderBy(n => order.GetValueOrDefault(n.Id, -1)).ThenByDescending(n => n.ModifiedAt).ToList();
@@ -145,6 +146,19 @@ public partial class MainWindow : Window
             new("Onglet suivant", () => CycleTab(1), Key.Tab, Ctrl, "Ctrl+Tab"),
             new("Onglet précédent", () => CycleTab(-1), Key.Tab, Ctrl | Shift, "Ctrl+Maj+Tab"), null,
             new("Confirmer avant de supprimer", () => _settings.ConfirmDelete ^= true, Checked: () => _settings.ConfirmDelete));
+        var themes = new MenuItem { Header = "Thème" };
+        foreach (var theme in Themes.All)
+        {
+            var item = new MenuItem { Header = theme.Name };
+            item.Click += (_, _) => SetTheme(theme.Name);
+            themes.Items.Add(item);
+        }
+        themes.SubmenuOpened += (_, _) =>
+        {
+            foreach (MenuItem item in themes.Items) item.IsChecked = (string)item.Header == Themes.Current.Name;
+        };
+        ((MenuItem)MainMenu.Items[^1]!).Items.Insert(0, themes);
+        ((MenuItem)MainMenu.Items[^1]!).Items.Insert(1, new Separator());
         _commands.Add(new("", () => Zoom(0.1), Key.OemPlus, Ctrl));
         _commands.Add(new("", () => Zoom(-0.1), Key.OemMinus, Ctrl));
         _commands.Add(new("", () => Zoom(-0.1), Key.D6, Ctrl));   // touche « - » d'un clavier AZERTY
@@ -205,10 +219,14 @@ public partial class MainWindow : Window
         RightButton.Click += (_, _) => Execute(EditingCommands.AlignRight);
         BulletButton.Click += (_, _) => Execute(EditingCommands.ToggleBullets);
         NumberButton.Click += (_, _) => Execute(EditingCommands.ToggleNumbering);
-        InkButton.Click += (_, _) => Ui.PickColor(InkButton, false, c => { Editor.SetInk(c); Editor.Box.Focus(); });
-        HighlightButton.Click += (_, _) => Ui.PickColor(HighlightButton, false, c => { Editor.SetHighlight(c); Editor.Box.Focus(); });
-        BackButton.Click += (_, _) => Ui.PickColor(BackButton, true, SetBackground);
+        InkButton.Click += (_, _) => Ui.PickColor(InkButton, Ui.Inks(DocumentCodec.IsLight(Themes.PaperOf(_note.BackColor))),
+            c => { Editor.SetInk(ToColor(c)); Editor.Box.Focus(); });
+        HighlightButton.Click += (_, _) => Ui.PickColor(HighlightButton, Ui.Inks(false),
+            c => { Editor.SetHighlight(ToColor(c)); Editor.Box.Focus(); });
+        BackButton.Click += (_, _) => Ui.PickColor(BackButton, Ui.Papers(), SetBackground);
     }
+
+    private static Color? ToColor(string? hex) => hex is null ? null : DocumentCodec.ParseColor(hex, Colors.Gray);
 
     // L'interface parle en points, WPF en 1/96 de pouce.
     private static string Points(double points) => points.ToString("0.#", CultureInfo.CurrentCulture);
@@ -334,7 +352,7 @@ public partial class MainWindow : Window
             var query = Filter.Text.Trim();
             if (query.Length > 0 && _note is not null && _dirty) Editor.StoreTo(_tab);
             _shown.Clear();
-            foreach (var n in _all.Where(n => query.Length == 0 || n.Matches(query))) _shown.Add(n);
+            foreach (var n in _all.Where(n => query.Length == 0 || n.Matches(query))) { Themes.Paint(n); _shown.Add(n); }
             NoteList.SelectedItem = _note;
         }
         finally { _syncing = false; }
@@ -372,7 +390,7 @@ public partial class MainWindow : Window
         _syncing = true;
         TabList.SelectedItem = tab;
         _syncing = false;
-        Paper.Background = new SolidColorBrush(DocumentCodec.ParseColor(_note.BackColor, Color.FromRgb(30, 30, 30)));
+        Paper.Background = new SolidColorBrush(Themes.PaperOf(_note.BackColor));
         Editor.Load(_store, _note, tab);
         Find.Refresh(select: false);
         SyncTools();
@@ -441,10 +459,23 @@ public partial class MainWindow : Window
         Say("Note envoyée à la corbeille");
     }
 
-    private void SetBackground(Color? color)
+    internal void SetTheme(string name)
+    {
+        // Avant de changer : le texte sans couleur choisie se reconnaît à l'encre du thème quitté.
+        if (_dirty) Commit(); else Editor.StoreTo(_tab);
+        Themes.Apply(name);
+        _settings.Theme = Themes.Current.Name;
+        foreach (var n in _all) Themes.Paint(n);
+        ShowTab(_tab);
+        SaveSettings();
+        Editor.Box.Focus();
+    }
+
+    internal void SetBackground(string? back)
     {
         Editor.StoreTo(_tab);
-        _note.BackColor = color is null ? Note.DefaultBack : DocumentCodec.Hex(color.Value);
+        _note.BackColor = back;
+        Themes.Paint(_note);
         ShowTab(_tab);   // recharge : la couleur de texte par défaut suit le fond
         MarkDirty();
         Editor.Box.Focus();

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prise de notes : maquettes de thèmes</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#8b8f94;font:14px "Segoe UI",sans-serif;color:#111}
+nav{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px;background:#e9eaec;border-bottom:1px solid #b9bcc0}
+nav button{font:inherit;padding:6px 12px;border:1px solid #a9adb2;border-radius:4px;background:#fff;color:#111;cursor:pointer}
+nav button[aria-pressed=true]{background:#222;color:#fff;border-color:#222}
+nav button:focus-visible{outline:2px solid #0067c0;outline-offset:2px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,600px),1fr));gap:22px;padding:18px}
+main.one{grid-template-columns:minmax(0,1100px);justify-content:center}
+h2{margin:0 0 8px;font-size:16px;font-weight:600}
+.app{height:500px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--tx);font-family:var(--ui);font-size:12.5px;border-radius:var(--win);box-shadow:0 6px 22px #0005}
+.one .app{height:640px}
+.bar{background:var(--pn);display:flex;align-items:center;gap:2px;padding:0 10px;white-space:nowrap;overflow:hidden;flex:none}
+.title{height:30px;color:var(--dim);justify-content:space-between}
+.menu{height:26px;gap:16px}
+.tools{height:40px;border-bottom:1px solid var(--ln);gap:4px}
+.b{min-width:26px;height:26px;display:inline-grid;place-items:center;border-radius:var(--r);padding:0 6px}
+.b.on{background:var(--sel);color:var(--seltx)}
+.combo{border:1px solid var(--ln);border-radius:var(--r);background:var(--bg);padding:3px 8px;margin-right:4px}
+.mid{flex:1;display:flex;min-height:0}
+aside{width:186px;flex:none;background:var(--pn);border-right:1px solid var(--ln);padding:8px}
+.field{border:1px solid var(--ln);border-radius:var(--r);background:var(--bg);color:var(--dim);padding:5px 8px;margin-bottom:8px}
+.n{padding:7px 9px;border-radius:var(--r);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--list)}
+.n.on{background:var(--sel);color:var(--seltx)}
+section{flex:1;min-width:0;display:flex;flex-direction:column}
+.tabs{height:34px;gap:3px;align-items:end}
+.t{padding:6px 13px;border-radius:var(--r) var(--r) 0 0;color:var(--dim)}
+.t.on{background:var(--bg);color:var(--tx);box-shadow:inset 0 2px var(--ac)}
+.find{height:38px;border-bottom:1px solid var(--ln);gap:8px}
+.find .field{margin:0;flex:1;max-width:230px;color:var(--tx);border-color:var(--ac)}
+.paper{flex:1;overflow:hidden;padding:10px 14px 0 0;font-family:var(--tf);font-size:14.5px;line-height:1.6}
+.l{display:flex}.l i{width:38px;flex:none;text-align:right;padding-right:13px;color:var(--dim);font:11px/2.1 "Segoe UI";font-style:normal}
+.l.h{font-family:var(--hf);font-size:24px;font-weight:600;line-height:1.35}.l.h i{line-height:3}
+mark{background:var(--mk);color:inherit}mark.c{background:var(--mc);color:var(--mct)}
+a{color:var(--ac);text-decoration:underline}
+.st{height:26px;color:var(--dim);border-top:1px solid var(--ln);justify-content:space-between;font-size:11.5px}
+.postit .n{color:#222;border-left:0}.postit .n:nth-of-type(2){background:#FFF0A8}.postit .n:nth-of-type(3){background:#CFEBD0}.postit .n:nth-of-type(4){background:#CDE4F7}.postit .n:nth-of-type(5){background:#F9D3DE}
+.postit .n.on{box-shadow:0 0 0 2px #222}
+.fluent aside,.fluent .tabs{background:var(--pn)}.fluent .n.on{box-shadow:inset 3px 0 var(--ac)}
+.postit.vif .n.on{box-shadow:0 0 0 2px #1A1A1C,0 0 0 4px #FFF}
+.postit.sourd .n{color:#F2F2EE}.postit.sourd .n:nth-of-type(2){background:#4A3F17}.postit.sourd .n:nth-of-type(3){background:#22402B}.postit.sourd .n:nth-of-type(4){background:#1F3A52}.postit.sourd .n:nth-of-type(5){background:#4E2836}
+.postit.sourd .n.on{box-shadow:0 0 0 2px #FFC93C}
+</style></head><body>
+<nav id="nav" aria-label="Choix du thème"></nav><main id="main"></main>
+<script>
+const UI='"Segoe UI",sans-serif', SERIF='Georgia,"Times New Roman",serif';
+const T=[
+ [1,'Encre','',{bg:'#0F1720',pn:'#17212D',tx:'#DCE6F0',dim:'#8A9BAD',ln:'#273545',ac:'#4FA3FF',sel:'#1F4468',seltx:'#FFFFFF',mk:'#5A4A1C',mc:'#FFB454',mct:'#111',r:'4px',win:'8px'}],
+ [2,'Papier','',{bg:'#FAF6EE',pn:'#F0E9DC',tx:'#2E2A25',dim:'#756C5F',ln:'#D9CFBD',ac:'#A84A24',sel:'#E3D5BC',seltx:'#2E2A25',mk:'#F6E3A1',mc:'#A84A24',mct:'#FFF',r:'2px',win:'6px',tf:SERIF,hf:SERIF,list:SERIF}],
+ [3,'Fluent','fluent',{bg:'#FFFFFF',pn:'#F3F3F3',tx:'#1B1B1B',dim:'#666666',ln:'#E0E0E0',ac:'#0067C0',sel:'#E3E7EB',seltx:'#1B1B1B',mk:'#FFE8A3',mc:'#0067C0',mct:'#FFF',r:'6px',win:'10px'}],
+ [4,'Forêt','',{bg:'#131A16',pn:'#1B2520',tx:'#DDE7DF',dim:'#8FA396',ln:'#2C3A32',ac:'#7FC297',sel:'#2B4A38',seltx:'#FFFFFF',mk:'#4F4A1F',mc:'#E3C565',mct:'#111',r:'5px',win:'8px'}],
+ [6,'Nordique','',{bg:'#2E3440',pn:'#3B4252',tx:'#E5E9F0',dim:'#AEB8C8',ln:'#4C566A',ac:'#88C0D0',sel:'#4F6A85',seltx:'#FFFFFF',mk:'#6A6040',mc:'#EBCB8B',mct:'#222',r:'3px',win:'8px'}],
+ [7,'Post-it','postit',{bg:'#FFF9DC',pn:'#F6F6F4',tx:'#222222',dim:'#6A6A66',ln:'#DDDDD8',ac:'#8A6200',sel:'#FFC93C',seltx:'#222',mk:'#FFE27A',mc:'#222222',mct:'#FFF',r:'3px',win:'8px'}],
+ ['7A','Post-it sombre, papiers vifs','postit vif',{bg:'#232326',pn:'#1A1A1C',tx:'#ECECEA',dim:'#9C9C98',ln:'#38383C',ac:'#FFC93C',sel:'#FFC93C',seltx:'#222',mk:'#5C4C18',mc:'#FFC93C',mct:'#222',r:'3px',win:'8px'}],
+ ['7B','Post-it sombre, teintes sourdes','postit sourd',{bg:'#2E2A1A',pn:'#1A1A1C',tx:'#F0EBD8',dim:'#A59F8A',ln:'#3D3A2E',ac:'#FFC93C',sel:'#5A4A17',seltx:'#FFF',mk:'#665418',mc:'#FFC93C',mct:'#222',r:'3px',win:'8px'}]];
+const GARDES=[1,7,'7A','7B'];
+const line=(n,h,c='')=>`<div class="l ${c}"><i>${n}</i><span>${h}</span></div>`;
+const app=(id,name,cls,v)=>`<article><h2>${id}. ${name}</h2><div class="app ${cls}" style='${Object.entries({ui:UI,tf:UI,hf:UI,list:UI,...v}).map(([k,x])=>`--${k}:${x}`).join(';')}'>
+<div class="bar title"><span>Projet jardin — Prise de notes</span><span>—&emsp;□&emsp;✕</span></div>
+<div class="bar menu"><span>Fichier</span><span>Édition</span><span>Lignes</span><span>Format</span><span>Affichage</span></div>
+<div class="bar tools"><span class="combo">Segoe UI ▾</span><span class="combo">11 ▾</span><b class="b on">G</b><em class="b">I</em><u class="b">S</u><s class="b">ab</s><span class="b">•—</span><span class="b">1.</span><span class="b">Fond</span></div>
+<div class="mid"><aside><div class="field">Filtrer les notes</div><div class="n on">Projet jardin</div><div class="n">Courses</div><div class="n">Idées cadeaux</div><div class="n">Réunion lundi</div></aside>
+<section><div class="bar tabs"><span class="t on">Onglet 1</span><span class="t">Budget</span><span class="t">+</span></div>
+<div class="bar find"><span class="field">terreau</span><span>1 sur 3</span><span class="b">↑</span><span class="b">↓</span><span class="b">✕</span></div>
+<div class="paper">${line(1,'Projet jardin','h')}${line(2,'Acheter du <mark class="c">terreau</mark> et deux bacs en bois.')}${line(3,'&emsp;• tomates cerises')}${line(4,'&emsp;• basilic, <b>avant samedi</b>')}${line(5,'Voir <a>le plan du potager</a> avant de commander.')}${line(6,'Le <mark>terreau</mark> bio coûte 9 € les 40 litres ; prévoir trois sacs pour les bacs et un de plus pour les semis.')}${line(7,'Mélanger <mark>terreau</mark> et compost.')}</div></section></div>
+<div class="bar st"><span>21:10  Enregistrée</span><span>Ligne 2, col. 12 · 48 mots · 100 %</span></div></div></article>`;
+const nav=document.getElementById('nav'),main=document.getElementById('main');
+function show(id){main.className=id===0||id===-1?'':'one';main.innerHTML=T.filter(t=>id===0?GARDES.includes(t[0]):id===-1||t[0]===id).map(t=>app(...t)).join('');
+ nav.innerHTML='';[[0,'Sélection'],[-1,'Tous'],...T].forEach(([i,n])=>{const b=document.createElement('button');b.textContent=i===0||i===-1?n:`${i}. ${n}`;b.setAttribute('aria-pressed',i===id);b.onclick=()=>show(i);nav.append(b)})}
+show(0);
+</script></body></html>

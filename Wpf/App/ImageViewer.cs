@@ -25,7 +25,7 @@ public sealed class ImageViewer : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Width = Math.Clamp(source.PixelWidth + 60, 480, SystemParameters.WorkArea.Width * 0.9);
         Height = Math.Clamp(source.PixelHeight + 110, 360, SystemParameters.WorkArea.Height * 0.9);
-        Ui.DarkTitleBar(this);
+        Ui.TitleBar(this);
 
         _image = new Image { Source = source, Width = source.PixelWidth, Height = source.PixelHeight, LayoutTransform = _scale };
         _scroll = new ScrollViewer

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
+using System.Windows.Media;
 
 namespace PriseDeNotes.Wpf;
 
@@ -65,9 +66,9 @@ public sealed class NoteTab : Observable
 
 public sealed class Note : Observable
 {
-    public const string DefaultBack = "#1E1E1E";
     private string _title = "Nouvelle note";
-    private string _back = DefaultBack;
+    private string? _back;
+    private Brush? _chip, _chipInk;
     private bool _renaming;
     private DateTime _modified = DateTime.Now;
 
@@ -75,13 +76,16 @@ public sealed class Note : Observable
     public string Title { get => _title; set => Set(ref _title, value); }
     /// <summary>Titre tiré de la première ligne tant qu'il n'a pas été saisi à la main.</summary>
     public bool AutoTitle { get; set; } = true;
-    public string BackColor { get => _back; set => Set(ref _back, value); }
+    /// <summary>Nom d'un papier (« jaune »), « #RRVVBB », ou null pour suivre le thème.</summary>
+    public string? BackColor { get => _back; set => Set(ref _back, value); }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime ModifiedAt { get => _modified; set => Set(ref _modified, value); }
     public Guid ActiveTabId { get; set; }
     public List<NoteTab> Tabs { get; set; } = new();
 
     [JsonIgnore] public bool Renaming { get => _renaming; set => Set(ref _renaming, value); }
+    [JsonIgnore] public Brush? Chip { get => _chip; set => Set(ref _chip, value); }
+    [JsonIgnore] public Brush? ChipInk { get => _chipInk; set => Set(ref _chipInk, value); }
     [JsonIgnore] public NoteTab ActiveTab => Tabs.FirstOrDefault(t => t.Id == ActiveTabId) ?? Tabs[0];
     [JsonIgnore] public string Preview => string.Join("\n", Tabs.Select(t => t.Text.Trim('\n', ' ', '\uFFFC')))
         is var s && s.Length > 400 ? s[..400] + "…" : s;
@@ -98,7 +102,8 @@ public sealed class Note : Observable
     {
         if (Id == Guid.Empty) Id = Guid.NewGuid();
         if (string.IsNullOrWhiteSpace(Title)) Title = "Sans titre";
-        BackColor ??= DefaultBack;
+        // Les premières notes de la version 2 enregistraient le fond d'origine même sans choix de l'utilisateur.
+        if (string.IsNullOrWhiteSpace(BackColor) || BackColor == "#1E1E1E") BackColor = null;
         Tabs ??= new();
         Tabs.RemoveAll(t => t is null);
         if (Tabs.Count == 0) Tabs.Add(new NoteTab());
@@ -160,6 +165,7 @@ public sealed class Settings
     public bool WordWrap { get; set; } = true;
     public bool SpellCheck { get; set; }
     public double Zoom { get; set; } = 1;
+    public string Theme { get; set; } = "Graphite";
     public Guid LastNote { get; set; }
     public List<Guid> Order { get; set; } = new();
 }

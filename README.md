@@ -73,6 +73,9 @@ dotnet test Wpf/Tests
 | `Ctrl+molette` · `Ctrl+0` | zoom |
 | `F5` · `F7` · `Alt+Z` | date et heure · correcteur · retour à la ligne |
 
+Quatre thèmes dans **Affichage → Thème** : Graphite, Encre, Post-it clair et Post-it sombre. Une couleur de fond
+choisie dans la palette s'adapte au thème ; une couleur saisie en `#RRVVBB` reste la même partout.
+
 Une note est un dossier `notes\<id>\` : `note.json` (texte et mise en forme lisibles) et ses images PNG.
 
 ## Compilation et exécution (version 1)

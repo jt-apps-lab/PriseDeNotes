@@ -175,7 +175,7 @@ public class EditorTests
     [Theory]
     [InlineData("#1E1E1E", 226)]
     [InlineData("#FFFFFF", 26)]
-    public void Le_texte_reste_lisible_sur_le_fond(string back, byte red) => Assert.Equal(red, DocumentCodec.InkFor(back).R);
+    public void Le_texte_reste_lisible_sur_le_fond(string back, byte red) => Assert.Equal(red, DocumentCodec.InkFor(DocumentCodec.ParseColor(back, Colors.Red)).R);
 
     [Fact]
     public void Copie_partielle_avec_image() => Sta.Run(() =>

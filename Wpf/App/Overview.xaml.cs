@@ -22,7 +22,7 @@ public partial class Overview : Window
         _notes = notes.ToList();
         InitializeComponent();
         Owner = owner;
-        Ui.DarkTitleBar(this);
+        Ui.TitleBar(this);
         Loaded += (_, _) => Filter.Focus();
         PreviewKeyDown += (_, e) =>
         {
@@ -46,8 +46,8 @@ public partial class Overview : Window
             _ => shown,
         };
         Cards.ItemsSource = shown.Select(n => new Card(n,
-            new SolidColorBrush(DocumentCodec.ParseColor(n.BackColor, Color.FromRgb(30, 30, 30))),
-            new SolidColorBrush(DocumentCodec.InkFor(n.BackColor)))).ToList();
+            new SolidColorBrush(Themes.PaperOf(n.BackColor)),
+            new SolidColorBrush(DocumentCodec.InkFor(Themes.PaperOf(n.BackColor))))).ToList();
         Hint.Text = Cards.Items.Count == 0 ? "Aucune note trouvée."
             : $"{Cards.Items.Count} note(s) · double-clic pour ouvrir · Ctrl+clic ou Maj+clic pour en sélectionner plusieurs";
     }

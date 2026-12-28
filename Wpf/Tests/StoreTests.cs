@@ -124,4 +124,14 @@ public class StoreTests
     [InlineData("\n  \n un deux trois quatre cinq six", "un deux trois quatre cinq")]
     [InlineData("\uFFFC\n", "Nouvelle note")]
     public void Titre_automatique(string text, string expected) => Assert.Equal(expected, Note.TitleFrom(text));
+
+    [Fact]
+    public void L_ancien_fond_par_defaut_suit_desormais_le_theme()
+    {
+        using var t = new TempStore();
+        var note = Note.Create();
+        note.BackColor = "#1E1E1E";
+        t.Store.Save(note);
+        Assert.Null(Assert.Single(t.Store.LoadAll()).BackColor);
+    }
 }

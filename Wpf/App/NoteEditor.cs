@@ -22,7 +22,7 @@ public sealed class NoteEditor : Grid
     private readonly ScaleTransform _scale = new(1, 1);
     private NoteStore? _store;
     private Note? _note;
-    private Color _ink = DocumentCodec.InkFor(Note.DefaultBack);
+    private Color _ink = DocumentCodec.InkFor(Colors.Black);
     private bool _loading, _wrap = true;
     private TextMap? _map;
     private List<Paragraph>? _paragraphs;
@@ -96,7 +96,7 @@ public sealed class NoteEditor : Grid
         {
             _store = store;
             _note = note;
-            _ink = DocumentCodec.InkFor(note.BackColor);
+            _ink = DocumentCodec.InkFor(Themes.PaperOf(note.BackColor));
             Box.CaretBrush = new SolidColorBrush(_ink);
             Box.Document = DocumentCodec.ToDocument(tab.Blocks, _ink, PathOf);
             Box.CaretPosition = Box.Document.ContentStart;
@@ -396,8 +396,13 @@ public sealed class NoteEditor : Grid
     public void SetFont(string family) => Box.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily(family));
     public void SetSize(double size) => Box.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, size);
     public void SetInk(Color? c) => Box.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, new SolidColorBrush(c ?? _ink));
-    public void SetHighlight(Color? c) => Box.Selection.ApplyPropertyValue(TextElement.BackgroundProperty,
-        c is null ? Brushes.Transparent : new SolidColorBrush(c.Value));
+
+    /// <summary>Surligne, avec une couleur de texte lisible sur le surlignage quel que soit le thème.</summary>
+    public void SetHighlight(Color? c) => Edit(() =>
+    {
+        Box.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, c is null ? Brushes.Transparent : new SolidColorBrush(c.Value));
+        SetInk(c is null ? null : DocumentCodec.InkFor(c.Value));
+    });
 
     public void ClearFormatting() => Edit(() =>
     {
@@ -624,7 +629,7 @@ public sealed class NoteEditor : Grid
                         run.TextDecorations = model.TextDecorations;
                         run.FontFamily = new FontFamily(i.Font ?? DocumentCodec.DefaultFont);
                         run.FontSize = i.Size ?? DocumentCodec.DefaultSize;
-                        run.Foreground = i.Color is null ? new SolidColorBrush(_ink) : model.Foreground;
+                        run.Foreground = i.Color is null && i.Back is null ? new SolidColorBrush(_ink) : model.Foreground;
                         run.Background = model.Background;
                         at = run.ElementEnd;
                         break;
@@ -670,8 +675,6 @@ public sealed class NoteEditor : Grid
 
     private sealed class Gutter : FrameworkElement
     {
-        private static readonly Brush Dim = new SolidColorBrush(Color.FromRgb(110, 110, 110));
-        private static readonly Brush Lit = new SolidColorBrush(Color.FromRgb(86, 156, 214));
         private readonly NoteEditor _owner;
         public Gutter(NoteEditor owner) { _owner = owner; ClipToBounds = true; }
 
@@ -680,19 +683,22 @@ public sealed class NoteEditor : Grid
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
         protected override Size MeasureOverride(Size available) =>
-            new(Number(Math.Max(100, _owner.Paragraphs.Count), Dim).Width + 18, 0);
+            new(Number(Math.Max(100, _owner.Paragraphs.Count), Brushes.Gray).Width + 18, 0);
 
         protected override void OnRender(DrawingContext dc)
         {
             if (!_owner.Box.IsArrangeValid || _owner.Box.ActualHeight <= 0) return;
             var lines = _owner.Paragraphs;
+            // Tirés de la couleur du texte : lisibles sur tous les papiers.
+            var lit = new SolidColorBrush(_owner._ink);
+            var dim = new SolidColorBrush(Color.FromArgb(135, _owner._ink.R, _owner._ink.G, _owner._ink.B));
             int current = _owner.LineOf(_owner.Box.CaretPosition.Paragraph);
             for (int i = _owner.FirstVisible(); i < lines.Count; i++)
             {
                 var r = lines[i].ContentStart.GetCharacterRect(LogicalDirection.Forward);
                 if (r.IsEmpty) continue;
                 if (r.Top > ActualHeight) break;
-                var number = Number(i + 1, i == current ? Lit : Dim);
+                var number = Number(i + 1, i == current ? lit : dim);
                 dc.DrawText(number, new Point(ActualWidth - 8 - number.Width, r.Bottom - number.Height - 1));
             }
         }
@@ -701,8 +707,6 @@ public sealed class NoteEditor : Grid
     /// <summary>Cadres dessinés par-dessus le texte : surligner n'altère ni la note ni l'historique d'annulation.</summary>
     private sealed class MatchLayer : FrameworkElement
     {
-        private static readonly Brush All = new SolidColorBrush(Color.FromArgb(70, 230, 180, 60));
-        private static readonly Brush One = new SolidColorBrush(Color.FromArgb(120, 255, 140, 40));
         private readonly NoteEditor _owner;
         private TextMap? _map;
         private IReadOnlyList<Match> _found = Array.Empty<Match>();
@@ -725,6 +729,9 @@ public sealed class NoteEditor : Grid
             var top = box.GetPositionFromPoint(new Point(0, 0), true);
             var bottom = box.GetPositionFromPoint(new Point(box.ActualWidth, box.ActualHeight), true);
             if (top is null || bottom is null) return;
+            bool light = !DocumentCodec.IsLight(_owner._ink);
+            var all = new SolidColorBrush(light ? Color.FromArgb(110, 255, 180, 0) : Color.FromArgb(70, 230, 180, 60));
+            var one = new SolidColorBrush(light ? Color.FromArgb(150, 255, 120, 0) : Color.FromArgb(120, 255, 140, 40));
             int from = _map.OffsetOf(top), to = _map.OffsetOf(bottom);
             foreach (var m in _found.SkipWhile(m => m.Index + m.Length < from).TakeWhile(m => m.Index <= to))
             {
@@ -732,7 +739,7 @@ public sealed class NoteEditor : Grid
                 var a = range.Start.GetCharacterRect(LogicalDirection.Forward);
                 var b = range.End.GetCharacterRect(LogicalDirection.Backward);
                 if (a.IsEmpty || b.IsEmpty) continue;
-                var brush = m == _current ? One : All;
+                var brush = m == _current ? one : all;
                 if (Math.Abs(a.Top - b.Top) < a.Height / 2)
                     dc.DrawRectangle(brush, null, new Rect(new Point(a.Left, Math.Min(a.Top, b.Top)), new Point(Math.Max(b.Right, a.Left), Math.Max(a.Bottom, b.Bottom))));
                 else

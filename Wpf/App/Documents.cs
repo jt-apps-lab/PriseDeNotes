@@ -89,12 +89,10 @@ public static class DocumentCodec
 
     public static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
-    /// <summary>Couleur de texte par défaut lisible sur le fond de la note.</summary>
-    public static Color InkFor(string back)
-    {
-        var c = ParseColor(back, Color.FromRgb(30, 30, 30));
-        return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 140 ? Color.FromRgb(26, 26, 26) : Color.FromRgb(226, 226, 226);
-    }
+    public static bool IsLight(Color c) => 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 140;
+
+    /// <summary>Couleur de texte par défaut lisible sur ce fond.</summary>
+    public static Color InkFor(Color back) => IsLight(back) ? Color.FromRgb(26, 26, 26) : Color.FromRgb(226, 226, 226);
 
     // ───────────── Modèle → document ─────────────
 
@@ -151,8 +149,14 @@ public static class DocumentCodec
         if (i.Underline || i.Strike) run.TextDecorations = Decorations(i.Underline, i.Strike);
         if (i.Font is { Length: > 0 }) run.FontFamily = new FontFamily(i.Font);
         if (i.Size is > 0 and < 1000) run.FontSize = i.Size.Value;
+        if (i.Back is not null)
+        {
+            // Sans couleur choisie, le texte surligné suit son surlignage et non le thème : il reste lisible partout.
+            var back = ParseColor(i.Back, Colors.Transparent);
+            run.Background = new SolidColorBrush(back);
+            run.Foreground = new SolidColorBrush(InkFor(back));
+        }
         if (i.Color is not null) run.Foreground = new SolidColorBrush(ParseColor(i.Color, Colors.Gray));
-        if (i.Back is not null) run.Background = new SolidColorBrush(ParseColor(i.Back, Colors.Transparent));
         return run;
     }
 
