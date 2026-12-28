@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -13,7 +14,11 @@ public sealed class NoteStore
     private const long MaxImportEntryBytes = 64L * 1024 * 1024;
 
     public string Folder { get; }
+    public string ImagesFolder { get; }
     public string UiFile { get; }
+    internal bool PermanentDeleteForTests { get; set; }
+
+    private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -27,6 +32,7 @@ public sealed class NoteStore
         var baseDir = root
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PriseDeNotes");
         Folder = Path.Combine(baseDir, "notes");
+        ImagesFolder = Path.Combine(baseDir, "images");
         UiFile = Path.Combine(baseDir, "ui.json");
         System.IO.Directory.CreateDirectory(Folder);
         // Avant toute lecture : ui.json comme les notes doivent déjà être dans leur dernière version.
@@ -35,6 +41,140 @@ public sealed class NoteStore
     }
 
     public string PathFor(Guid id) => Path.Combine(Folder, id.ToString("N") + ".json");
+
+    /// <summary>Vérifie qu'un nom de sous-dossier image est un segment simple sans traversée de chemin.</summary>
+    internal static bool IsSafeFolderName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        if (name.Contains("..", StringComparison.Ordinal)
+            || name.Contains('/', StringComparison.Ordinal)
+            || name.Contains('\\', StringComparison.Ordinal))
+            return false;
+        if (name.IndexOfAny(InvalidFileNameChars) >= 0) return false;
+        return string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal)
+            && name.TrimEnd(' ', '.').Length > 0;
+    }
+
+    /// <summary>Nom de dossier lisible pour les images d'une note : 10 caractères du titre + horodatage de création.</summary>
+    internal static string BuildImageFolderName(Note note)
+    {
+        var kept = new string(note.Title.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_').ToArray());
+        var collapsed = string.Join(" ", kept.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim();
+        if (collapsed.Length > 10) collapsed = collapsed[..10];
+        var prefix = collapsed.TrimEnd(' ', '.');
+        if (prefix.Length == 0) prefix = "note";
+        return $"{prefix}_{note.CreatedAt.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
+    }
+
+    public string? ImageFolderFor(Note note) =>
+        IsSafeFolderName(note.ImageFolder) ? Path.Combine(ImagesFolder, note.ImageFolder!) : null;
+
+    /// <summary>Retourne le dossier d'images de la note en lui attribuant un nom unique s'il n'en a pas encore.</summary>
+    public string EnsureImageFolder(Note note)
+    {
+        if (IsSafeFolderName(note.ImageFolder))
+            return Path.Combine(ImagesFolder, note.ImageFolder!);
+
+        string baseName = BuildImageFolderName(note);
+        string candidate = baseName;
+        for (int n = 2; Directory.Exists(Path.Combine(ImagesFolder, candidate)); n++)
+            candidate = $"{baseName}_{n}";
+
+        note.ImageFolder = candidate;
+        return Path.Combine(ImagesFolder, candidate);
+    }
+
+    public string? ImagePathFor(Note note, string imageId)
+    {
+        var folder = ImageFolderFor(note);
+        return folder is null ? null : Path.Combine(folder, imageId + ".png");
+    }
+
+    public void SaveImage(Note note, string imageId, Image original)
+    {
+        var folder = EnsureImageFolder(note);
+        NoteImages.SavePngAtomic(original, Path.Combine(folder, imageId + ".png"));
+    }
+
+    /// <summary>
+    /// Cherche l'image originale dans le dossier de la note ; si elle provient d'un copier-coller
+    /// depuis une autre note, la recopie atomiquement dans le dossier de la note courante.
+    /// </summary>
+    public string? FindImagePath(Note note, string imageId)
+    {
+        var ownPath = ImagePathFor(note, imageId);
+        if (ownPath is not null && File.Exists(ownPath)) return ownPath;
+
+        if (!Directory.Exists(ImagesFolder)) return null;
+        string fileName = imageId + ".png";
+        foreach (var dir in Directory.EnumerateDirectories(ImagesFolder))
+        {
+            string candidate = Path.Combine(dir, fileName);
+            if (!File.Exists(candidate)) continue;
+
+            try
+            {
+                string destDir = EnsureImageFolder(note);
+                Directory.CreateDirectory(destDir);
+                string destPath = Path.Combine(destDir, fileName);
+                string temp = destPath + ".tmp";
+                File.Copy(candidate, temp, overwrite: true);
+                File.Move(temp, destPath, overwrite: true);
+                return destPath;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    public int CountImages(Note note)
+    {
+        var folder = ImageFolderFor(note);
+        if (folder is null || !Directory.Exists(folder)) return 0;
+        try { return Directory.EnumerateFiles(folder, "*.png").Count(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
+    public IEnumerable<string> ListImageFiles(Note note)
+    {
+        var folder = ImageFolderFor(note);
+        if (folder is null || !Directory.Exists(folder)) return Enumerable.Empty<string>();
+        try { return Directory.EnumerateFiles(folder, "*.png").ToList(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Enumerable.Empty<string>(); }
+    }
+
+    /// <summary>Supprime les images du dossier de la note qui ne sont plus référencées par aucun onglet.</summary>
+    public void PruneUnusedImages(Note note)
+    {
+        var folder = ImageFolderFor(note);
+        if (folder is null || !Directory.Exists(folder)) return;
+
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tab in note.Tabs)
+            referenced.UnionWith(NoteImages.ExtractImageIds(tab.RichText));
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.png").ToList())
+            {
+                string id = Path.GetFileNameWithoutExtension(file);
+                if (referenced.Contains(id)) continue;
+                try { File.Delete(file); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+
+            if (!Directory.EnumerateFileSystemEntries(folder).Any())
+            {
+                Directory.Delete(folder);
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
 
     private static string Serialize(Note note) => JsonSerializer.Serialize(note, JsonOpts);
 
@@ -90,6 +230,21 @@ public sealed class NoteStore
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+
+        if (Directory.Exists(ImagesFolder))
+        {
+            try
+            {
+                foreach (var tmpImg in Directory.EnumerateFiles(ImagesFolder, "*.png.tmp", SearchOption.AllDirectories))
+                {
+                    try { File.Delete(tmpImg); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static bool IsValidUi(string json)
@@ -135,14 +290,26 @@ public sealed class NoteStore
         }
     }
 
-    /// <summary>Envoie le fichier de la note à la corbeille de Windows : une suppression se rattrape.</summary>
+    /// <summary>Envoie le fichier de la note et son dossier d'images à la corbeille de Windows : une suppression se rattrape.</summary>
     public void Delete(Note note)
     {
         var path = PathFor(note.Id);
-        if (!File.Exists(path)) return;
-        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
-            Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-            Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        if (File.Exists(path))
+        {
+            if (PermanentDeleteForTests) File.Delete(path);
+            else Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
+                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        }
+
+        var imageDir = ImageFolderFor(note);
+        if (imageDir is not null && Directory.Exists(imageDir))
+        {
+            if (PermanentDeleteForTests) Directory.Delete(imageDir, recursive: true);
+            else Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(imageDir,
+                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        }
     }
 
     /// <summary>
@@ -179,6 +346,7 @@ public sealed class NoteStore
                 repaired = true;
             }
             if (string.IsNullOrWhiteSpace(n.Title)) { n.Title = "Sans titre"; repaired = true; }
+            if (n.ImageFolder is not null && !IsSafeFolderName(n.ImageFolder)) { n.ImageFolder = null; repaired = true; }
             foreach (var tab in n.Tabs)
                 if (string.IsNullOrWhiteSpace(tab.Title)) { tab.Title = n.NextTabTitle(); repaired = true; }
             return n;
@@ -207,17 +375,35 @@ public sealed class NoteStore
                 if (extension == ".zip")
                 {
                     using var archive = ZipFile.OpenRead(path);
+                    var imageEntries = new Dictionary<string, List<ZipArchiveEntry>>(StringComparer.OrdinalIgnoreCase);
+                    var recognizedImages = new HashSet<ZipArchiveEntry>();
+                    foreach (var entry in archive.Entries)
+                    {
+                        if (entry.Name.Length == 0 || entry.Length > MaxImportEntryBytes) continue;
+                        if (TryParseArchiveImageEntry(entry, out string folderName))
+                        {
+                            if (!imageEntries.TryGetValue(folderName, out var list))
+                            {
+                                list = new List<ZipArchiveEntry>();
+                                imageEntries[folderName] = list;
+                            }
+                            list.Add(entry);
+                            recognizedImages.Add(entry);
+                        }
+                    }
+
                     foreach (var entry in archive.Entries)
                     {
                         if (entry.Name.Length == 0) continue;                       // dossier dans l'archive
+                        if (recognizedImages.Contains(entry)) continue;              // image liée à une note
                         if (!entry.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
                             || entry.Length > MaxImportEntryBytes) { result.Skipped++; continue; }
                         using var stream = entry.Open();
                         using var reader = new StreamReader(stream);
-                        AddImported(result, known, reader.ReadToEnd());
+                        AddImported(result, known, reader.ReadToEnd(), imageEntries);
                     }
                 }
-                else if (extension == ".json") AddImported(result, known, File.ReadAllText(path));
+                else if (extension == ".json") AddImported(result, known, File.ReadAllText(path), null);
                 else result.Skipped++;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
@@ -228,19 +414,70 @@ public sealed class NoteStore
         return result;
     }
 
+    private static bool TryParseArchiveImageEntry(ZipArchiveEntry entry, out string folderName)
+    {
+        folderName = "";
+        var normalized = entry.FullName.Replace('\\', '/');
+        var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 3) return false;
+        if (!string.Equals(parts[0], "images", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!IsSafeFolderName(parts[1])) return false;
+        string fileName = parts[2];
+        if (!string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal)
+            || !fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            return false;
+        folderName = parts[1];
+        return true;
+    }
+
     /// <summary>
     /// Ajoute une note importée sous un identifiant neuf : une restauration n'écrase jamais une note existante.
     /// Ses dates de création et de modification sont conservées.
     /// </summary>
-    private void AddImported(ImportResult result, HashSet<string> known, string json)
+    private void AddImported(
+        ImportResult result,
+        HashSet<string> known,
+        string json,
+        Dictionary<string, List<ZipArchiveEntry>>? archiveImages)
     {
         var note = ParseNote(json);
         if (note is null) { result.Skipped++; return; }
         if (!known.Add(Signature(note))) { result.Duplicates++; return; }
+
+        string? origFolder = note.ImageFolder;
+        note.ImageFolder = null;
         note.Id = Guid.NewGuid();
+
+        List<ZipArchiveEntry>? entries = null;
+        string? targetDir = null;
+        if (archiveImages is not null && origFolder is not null
+            && archiveImages.TryGetValue(origFolder, out entries) && entries.Count > 0)
+        {
+            targetDir = EnsureImageFolder(note);
+        }
+
         try
         {
             Save(note, touch: false);
+            if (targetDir is not null && entries is not null)
+            {
+                Directory.CreateDirectory(targetDir);
+                foreach (var entry in entries)
+                {
+                    string safeName = Path.GetFileName(entry.Name);
+                    if (string.IsNullOrEmpty(safeName) || !safeName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string destPath = Path.Combine(targetDir, safeName);
+                    string temp = destPath + ".tmp";
+                    using (var src = entry.Open())
+                    using (var dst = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        src.CopyTo(dst);
+                        dst.Flush(flushToDisk: true);
+                    }
+                    File.Move(temp, destPath, overwrite: true);
+                }
+            }
             result.Notes.Add(note);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

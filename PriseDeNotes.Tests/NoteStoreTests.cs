@@ -257,4 +257,123 @@ public sealed class NoteStoreTests : IDisposable
 
         Assert.Equal("IMPORT ANCIEN", imported.Content);
     }
+
+    // ─────────── Images associées aux notes ───────────
+
+    private static Bitmap MakeTestImage(int w, int h, Color color)
+    {
+        var bmp = new Bitmap(w, h);
+        using var g = Graphics.FromImage(bmp);
+        g.Clear(color);
+        return bmp;
+    }
+
+    [Fact]
+    public void BuildImageFolderName_tronque_a_10_caracteres_ajoute_horodatage_et_deduplique()
+    {
+        var created = new DateTime(2026, 12, 20, 6, 30, 12);
+        var n1 = new Note { Title = "Ma super note: test/long", CreatedAt = created };
+        var n2 = new Note { Title = "Ma super note: test/autre", CreatedAt = created };
+        var store = _temp.Open();
+
+        string expectedBase = "Ma super n_20261220-063012";
+        Assert.Equal(expectedBase, NoteStore.BuildImageFolderName(n1));
+
+        using var bmp = MakeTestImage(40, 30, Color.Navy);
+        store.SaveImage(n1, "img1", bmp);
+        store.SaveImage(n2, "img2", bmp);
+
+        Assert.Equal(expectedBase, n1.ImageFolder);
+        Assert.Equal(expectedBase + "_2", n2.ImageFolder);
+        Assert.True(File.Exists(store.ImagePathFor(n1, "img1")));
+        Assert.True(File.Exists(store.ImagePathFor(n2, "img2")));
+    }
+
+    [Fact]
+    public void Delete_supprime_la_note_et_son_dossier_d_images()
+    {
+        var store = _temp.Open();
+        store.PermanentDeleteForTests = true;
+        var n = new Note { Title = "Avec image", AutoTitle = false };
+        using var bmp = MakeTestImage(100, 80, Color.Teal);
+        store.SaveImage(n, "abc123", bmp);
+        store.Save(n);
+
+        string notePath = store.PathFor(n.Id);
+        string imgDir = store.ImageFolderFor(n)!;
+        Assert.Equal(1, store.CountImages(n));
+        Assert.True(Directory.Exists(imgDir));
+
+        store.Delete(n);
+
+        Assert.False(File.Exists(notePath));
+        Assert.False(Directory.Exists(imgDir));
+    }
+
+    [Fact]
+    public void PruneUnusedImages_garde_les_images_referencees_et_supprime_le_dossier_vide()
+    {
+        var store = _temp.Open();
+        var n = new Note { Title = "Prune", AutoTitle = false };
+        using var keepBmp = MakeTestImage(200, 120, Color.OrangeRed);
+        using var dropBmp = MakeTestImage(200, 120, Color.SteelBlue);
+        var (keepId, keepRtf) = NoteImages.CreateThumbnailAndRtf(keepBmp);
+        var (dropId, _) = NoteImages.CreateThumbnailAndRtf(dropBmp);
+
+        store.SaveImage(n, keepId, keepBmp);
+        store.SaveImage(n, dropId, dropBmp);
+        n.Tabs[0].RichText = keepRtf;
+        store.Save(n);
+
+        store.PruneUnusedImages(n);
+
+        Assert.Equal(1, store.CountImages(n));
+        Assert.True(File.Exists(store.ImagePathFor(n, keepId)));
+        Assert.False(File.Exists(store.ImagePathFor(n, dropId)));
+
+        n.Tabs[0].RichText = null;
+        store.PruneUnusedImages(n);
+
+        Assert.Equal(0, store.CountImages(n));
+        Assert.False(Directory.Exists(store.ImageFolderFor(n)!));
+    }
+
+    [Fact]
+    public void Archive_et_Import_conservent_les_images_dans_un_dossier_unique_sans_les_compter_ignorees()
+    {
+        var store = _temp.Open();
+        var n = new Note { Title = "Capture note", AutoTitle = false, CreatedAt = new DateTime(2026, 5, 1, 12, 0, 0) };
+        using var bmp = MakeTestImage(300, 150, Color.MediumPurple);
+        var (imgId, rtf) = NoteImages.CreateThumbnailAndRtf(bmp);
+        n.Tabs[0].RichText = rtf;
+        store.SaveImage(n, imgId, bmp);
+        store.Save(n);
+
+        var zip = Path.Combine(_temp.Root, "with_images.zip");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+        {
+            using (var writer = new StreamWriter(archive.CreateEntry("Capture note.json").Open()))
+                writer.Write(NoteStore.JsonFor(n));
+            foreach (var imgPath in store.ListImageFiles(n))
+            {
+                using var dst = archive.CreateEntry($"images/{n.ImageFolder}/{Path.GetFileName(imgPath)}", CompressionLevel.NoCompression).Open();
+                using var src = File.OpenRead(imgPath);
+                src.CopyTo(dst);
+            }
+        }
+
+        // Import dans un store neuf contenant déjà un dossier de même nom pour vérifier la déduplication.
+        using var otherTemp = new TempStore();
+        var otherStore = otherTemp.Open();
+        Directory.CreateDirectory(Path.Combine(otherStore.ImagesFolder, n.ImageFolder!));
+
+        var result = otherStore.Import(new[] { zip }, Array.Empty<Note>());
+
+        Assert.Equal(0, result.Skipped);
+        var imported = Assert.Single(result.Notes);
+        Assert.NotEqual(n.ImageFolder, imported.ImageFolder);
+        Assert.Equal(n.ImageFolder + "_2", imported.ImageFolder);
+        Assert.Equal(1, otherStore.CountImages(imported));
+        Assert.True(File.Exists(otherStore.ImagePathFor(imported, imgId)));
+    }
 }

@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace PriseDeNotes;
 
 /// <summary>Palette sombre unique de l'application.</summary>
@@ -15,6 +17,21 @@ public static class Theme
 
     public const string DefaultNoteBack = "#1E1E1E";
     public const string DefaultNoteFore = "#E2E2E2";
+
+    /// <summary>Applique la barre de titre sombre Windows (DWM) à une fenêtre.</summary>
+    public static void ApplyDarkTitleBar(IntPtr handle)
+    {
+        try
+        {
+            int attribute = Environment.OSVersion.Version.Build >= 22000 ? 20 : 19;
+            int on = 1;
+            DwmSetWindowAttribute(handle, attribute, ref on, sizeof(int));
+        }
+        catch { /* thème clair de l'OS : on laisse la barre telle quelle */ }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 }
 
 public static class ColorExt

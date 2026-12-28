@@ -454,9 +454,21 @@ public sealed class NotesOverviewForm : Form
                 var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var note in chosen)
                 {
-                    using var entry = archive.CreateEntry(EntryName(used, note)).Open();
-                    using var writer = new StreamWriter(entry, new UTF8Encoding(false));
-                    writer.Write(NoteStore.JsonFor(note));
+                    using (var entry = archive.CreateEntry(EntryName(used, note)).Open())
+                    using (var writer = new StreamWriter(entry, new UTF8Encoding(false)))
+                        writer.Write(NoteStore.JsonFor(note));
+
+                    if (NoteStore.IsSafeFolderName(note.ImageFolder))
+                    {
+                        foreach (var imgPath in _store.ListImageFiles(note))
+                        {
+                            using var imgEntry = archive.CreateEntry(
+                                $"images/{note.ImageFolder}/{Path.GetFileName(imgPath)}",
+                                CompressionLevel.NoCompression).Open();
+                            using var src = File.OpenRead(imgPath);
+                            src.CopyTo(imgEntry);
+                        }
+                    }
                 }
             }
             File.Move(temp, dialog.FileName, overwrite: true);
@@ -532,6 +544,12 @@ public sealed class NotesOverviewForm : Form
         var name = string.Join(" ", kept.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim();
         if (name.Length > 60) name = name[..60].TrimEnd();
         return name.Length == 0 ? "note" : name;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Theme.ApplyDarkTitleBar(Handle);
     }
 
     protected override void OnDpiChanged(DpiChangedEventArgs e)

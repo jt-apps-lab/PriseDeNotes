@@ -53,6 +53,9 @@ public sealed class Note
     public string FontFamily { get; set; } = "Segoe UI";
     public float FontSize { get; set; } = 11f;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ImageFolder { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime ModifiedAt { get; set; } = DateTime.Now;
 

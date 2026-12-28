@@ -285,4 +285,99 @@ public sealed class MainFormTests : IDisposable
             return Task.CompletedTask;
         });
     }
+
+    // ─────────── Captures / miniatures dans les notes ───────────
+
+    [Fact]
+    public void Inserer_une_image_cree_la_miniature_cliquable_et_resout_l_original_apres_rechargement()
+    {
+        var seeded = SeedNote("Avant\n", lineNumbers: true);
+        int origW = 640, origH = 360;
+        string? savedFolder = null;
+
+        Ui.Run(Open, async form =>
+        {
+            var body = Reflect.Get<NoteRichTextBox>(form, "_body");
+            var gutter = Reflect.Get<object>(form, "_gutter");
+            body.SelectionStart = body.TextLength;
+
+            using var original = new Bitmap(origW, origH);
+            using (var g = Graphics.FromImage(original))
+            {
+                g.Clear(Color.DarkGreen);
+                using var brush = new SolidBrush(Color.Gold);
+                g.FillRectangle(brush, 100, 60, 220, 140);
+            }
+
+            Reflect.Call(form, "InsertImage", original);
+            await Task.Delay(150);
+
+            var note = Current(form);
+            savedFolder = note.ImageFolder;
+            Assert.False(string.IsNullOrWhiteSpace(savedFolder));
+            Assert.Equal(1, _temp.Open().CountImages(note));
+
+            // Trouve l'index de l'objet image dans l'éditeur.
+            int imgIndex = -1;
+            Rectangle imgBounds = Rectangle.Empty;
+            for (int i = 0; i < body.TextLength; i++)
+            {
+                if (body.TryGetObjectBounds(i, out imgBounds))
+                {
+                    imgIndex = i;
+                    break;
+                }
+            }
+            Assert.True(imgIndex >= 0, "L'image doit être détectable via TOM.");
+            Assert.True(imgBounds.Width > 50 && imgBounds.Width <= 300, $"Largeur miniature inattendue: {imgBounds.Width}");
+
+            // Hit-test sur la moitié gauche, la moitié droite et en dehors.
+            var leftPt = new Point(imgBounds.Left + imgBounds.Width / 4, imgBounds.Top + imgBounds.Height / 2);
+            var rightPt = new Point(imgBounds.Right - imgBounds.Width / 4, imgBounds.Top + imgBounds.Height / 2);
+            var outsidePt = new Point(imgBounds.Right + 40, imgBounds.Bottom + 40);
+            Assert.Equal(imgIndex, body.HitTestImage(leftPt));
+            Assert.Equal(imgIndex, body.HitTestImage(rightPt));
+            Assert.Equal(-1, body.HitTestImage(outsidePt));
+
+            // Résolution de l'image originale en pleine définition.
+            var resolved = ((Bitmap? image, string? imageId))Reflect.Call(form, "ResolveImageAt", imgIndex)!;
+            Assert.NotNull(resolved.image);
+            using (resolved.image)
+            {
+                Assert.Equal(origW, resolved.image!.Width);
+                Assert.Equal(origH, resolved.image.Height);
+            }
+
+            // La colonne de numéros de lignes doit continuer à fonctionner avec une image.
+            Reflect.Call(gutter, "RefreshNumbers");
+            Assert.True(Reflect.Get<int>(gutter, "_paragraphCount") >= 2);
+
+            Reflect.Call(form, "Commit");
+        });
+
+        // Rouvre une nouvelle fenêtre sur le même store et vérifie la résolution après rechargement.
+        Ui.Run(Open, form =>
+        {
+            var body = Reflect.Get<NoteRichTextBox>(form, "_body");
+            var note = Current(form);
+            Assert.Equal(seeded.Id, note.Id);
+            Assert.Equal(savedFolder, note.ImageFolder);
+
+            int imgIndex = -1;
+            for (int i = 0; i < body.TextLength; i++)
+            {
+                if (body.TryGetObjectBounds(i, out _)) { imgIndex = i; break; }
+            }
+            Assert.True(imgIndex >= 0, "L'image doit être toujours présente après rechargement.");
+
+            var resolved = ((Bitmap? image, string? imageId))Reflect.Call(form, "ResolveImageAt", imgIndex)!;
+            Assert.NotNull(resolved.image);
+            using (resolved.image)
+            {
+                Assert.Equal(origW, resolved.image!.Width);
+                Assert.Equal(origH, resolved.image.Height);
+            }
+            return Task.CompletedTask;
+        });
+    }
 }

@@ -20,6 +20,11 @@ Nécessite le [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/fr-fr/downlo
   Le dernier onglet d'une note ne se supprime pas. Police et couleurs sont partagées par toute la note.
 - **Mise en forme riche** — gras, italique, souligné, barré, alignement à gauche / centré / à droite,
   police et taille. Avec une sélection, le réglage ne touche que la sélection ; sans sélection, il s'applique à toute la note.
+- **Captures d'écran et images** — `Ctrl+V` (ou clic droit → *Coller*) insère une image ou un fichier image
+  en miniature (max `240 × 200` px). Un **clic gauche** ouvre l'aperçu en taille réelle (zoom molette, déplacement,
+  copie, enregistrement). Un **clic droit** sur la miniature propose *Agrandir*, *Copier l'image*,
+  *Enregistrer sous…* et *Supprimer l'image*. Les originaux sont conservés en haute résolution et envoyés
+  à la corbeille en même temps que la note (avec confirmation).
 - **Couleurs** — fond de la note et couleur de police choisis par note, repris dans la liste et les onglets.
 - **Recherche** — filtre la liste sur le titre et le contenu de **tous les onglets**.
 - **Vue « Voir tout »** — toutes les notes en cartes, tri par lignes ou par colonnes, recherche dans les titres et les textes.
@@ -72,6 +77,8 @@ Dans `%APPDATA%\PriseDeNotes\` :
 - `notes\<id>.json` — une note par fichier : titre, onglets (titre, texte, texte enrichi RTF),
   police, couleurs, dates. Les fichiers d'avant les onglets sont migrés automatiquement :
   leur texte devient l'**onglet 1** de la note.
+- `images\<titre>_<horodatage>\` — dossier d'images originales PNG par note (nommé avec les 10 premiers
+  caractères du titre et la date/heure de création de la note, pour éviter tout écrasement).
 - `ui.json` — taille et position de la fenêtre, largeur de la colonne de gauche, réglages, ordre des notes.
 
 Une **archive** créée par « Archiver » contient un fichier `.json` par note, nommé d'après son titre :
@@ -94,9 +101,11 @@ Les erreurs inattendues sont consignées dans `erreurs.log` (au-delà de 1 Mo, i
 | `MainForm.cs` | fenêtre principale : barre d'outils, liste, éditeur, onglets, enregistrement |
 | `TabStrip.cs` | barre d'onglets dessinée à la main (ajout, renommage en place, glisser-déposer, menu) |
 | `TitleListBox.cs` | liste des titres dessinée à la main (poignée, crayon, corbeille, glisser-déposer) |
-| `Note.cs` / `NoteStore.cs` | modèle note + onglets, persistance JSON |
+| `Note.cs` / `NoteStore.cs` | modèle note + onglets, persistance JSON et gestion des dossiers d'images |
+| `NoteImages.cs` / `NoteRichTextBox.cs` | miniatures RTF, empreintes RGB, détection de clics et collage d'images |
+| `ImageViewerForm.cs` | visionneuse sombre en taille réelle (zoom molette, déplacement, copie, export) |
 | `NotesOverviewForm.cs` | vue « Voir tout », sélection par appui long, archive et restauration |
-| `LineNumberGutter.cs` / `RichEditLineMetrics.cs` | numéros de lignes alignés sur les métriques réelles de RichEdit |
+| `LineNumberGutter.cs` / `RichEditLineMetrics.cs` | numéros de lignes et coordonnées d'objets alignés sur les métriques réelles de RichEdit |
 | `RichTextFormatting.cs` | styles et police appliqués par messages RichEdit |
 | `Theme.cs` / `ColorButton.cs` / `DarkMenuRenderer.cs` / `DarkToolTip.cs` | palette sombre et contrôles assortis |
 

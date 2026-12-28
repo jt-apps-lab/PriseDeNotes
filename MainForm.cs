@@ -1,5 +1,6 @@
 using System.Drawing.Text;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace PriseDeNotes;
 
@@ -28,7 +29,7 @@ public sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _autosave = new() { Interval = 1200 };
 
     private readonly TitleListBox _list = new();
-    private readonly RichTextBox _body = new();
+    private readonly NoteRichTextBox _body = new();
     private TextBox _search = new();
     private TextBox _title = new();
     private TextBox _tabTitle = new();
@@ -43,6 +44,8 @@ public sealed class MainForm : Form
     private readonly Dictionary<HorizontalAlignment, CheckBox> _alignmentButtons = new();
     private readonly ContextMenuStrip _settingsMenu = new();
     private readonly ContextMenuStrip _bodyMenu = new();
+    private readonly ContextMenuStrip _imageMenu = new();
+    private int _contextImageCharIndex = -1;
     private readonly CheckBox _confirmDelete = new()
     {
         Text = "Demande de confirmation avant suppression",
@@ -133,16 +136,16 @@ public sealed class MainForm : Form
         var ui = _store.LoadUi();
         ApplyUi(ui);
         WireEvents();
-        ReloadNotes();
+        ReloadNotes(ui);
         RebuildView(_all.FirstOrDefault());
     }
 
     /// <summary>Relit toutes les notes depuis le disque, en gardant l'ordre mémorisé.</summary>
-    private void ReloadNotes()
+    private void ReloadNotes(UiState? ui = null)
     {
         var notes = _store.LoadAll().OrderByDescending(n => n.ModifiedAt).ToList();
         // Les notes nouvelles ou absentes de l'ordre mémorisé restent en tête.
-        var order = _store.LoadUi()?.NoteOrder ?? new List<Guid>();
+        var order = (ui ?? _store.LoadUi())?.NoteOrder ?? new List<Guid>();
         _all.Clear();
         _all.AddRange(notes.Where(n => !order.Contains(n.Id)));
         _all.AddRange(notes.Where(n => order.Contains(n.Id)).OrderBy(n => order.IndexOf(n.Id)));
@@ -355,6 +358,7 @@ public sealed class MainForm : Form
         _body.AccessibleName = "Contenu de la note";
         _body.Dock = DockStyle.Fill;
         BuildBodyMenu();
+        BuildImageMenu();
         BuildTabMenu();
 
         var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.Window, Padding = new Padding(S(10), S(8), S(8), S(8)) };
@@ -422,7 +426,7 @@ public sealed class MainForm : Form
         var redo = new ToolStripMenuItem("Rétablir", null, (_, _) => EditFromMenu(_body.Redo));
         var cut = new ToolStripMenuItem("Couper", null, (_, _) => EditFromMenu(_body.Cut));
         var copy = new ToolStripMenuItem("Copier", null, (_, _) => _body.Copy());
-        var paste = new ToolStripMenuItem("Coller", null, (_, _) => EditFromMenu(_body.Paste));
+        var paste = new ToolStripMenuItem("Coller", null, (_, _) => PasteBody());
         var selectAll = new ToolStripMenuItem("Tout sélectionner", null, (_, _) => _body.SelectAll());
         _bodyMenu.Items.AddRange(new ToolStripItem[]
         {
@@ -435,10 +439,214 @@ public sealed class MainForm : Form
             redo.Enabled = _body.CanRedo;
             cut.Enabled = copy.Enabled = _body.SelectionLength > 0;
             paste.Enabled = _body.CanPaste(DataFormats.GetFormat(DataFormats.Rtf))
-                || _body.CanPaste(DataFormats.GetFormat(DataFormats.UnicodeText));
+                || _body.CanPaste(DataFormats.GetFormat(DataFormats.UnicodeText))
+                || CanPasteImageFromClipboard();
             selectAll.Enabled = _body.TextLength > 0;
         };
         _body.ContextMenuStrip = _bodyMenu;
+    }
+
+    private void BuildImageMenu()
+    {
+        _imageMenu.BackColor = Theme.Surface2;
+        _imageMenu.ForeColor = Theme.Text;
+        _imageMenu.ShowImageMargin = false;
+        _imageMenu.Renderer = new DarkMenuRenderer();
+        var enlarge = new ToolStripMenuItem("Agrandir", null, (_, _) => OpenImageViewer(_contextImageCharIndex));
+        var copy = new ToolStripMenuItem("Copier l'image", null, (_, _) => CopyImageAt(_contextImageCharIndex));
+        var save = new ToolStripMenuItem("Enregistrer sous…", null, (_, _) => SaveImageAt(_contextImageCharIndex));
+        var delete = new ToolStripMenuItem("Supprimer l'image", null, (_, _) => DeleteImageAt(_contextImageCharIndex));
+        _imageMenu.Items.AddRange(new ToolStripItem[]
+        {
+            enlarge, copy, save, new ToolStripSeparator(), delete,
+        });
+        _imageMenu.Opening += (_, e) =>
+        {
+            if (_current is null || _contextImageCharIndex < 0) e.Cancel = true;
+        };
+    }
+
+    private void PasteBody()
+    {
+        if (TryPasteImage()) return;
+        EditFromMenu(_body.Paste);
+    }
+
+    private static bool CanPasteImageFromClipboard()
+    {
+        try
+        {
+            if (Clipboard.ContainsText(TextDataFormat.UnicodeText) || Clipboard.ContainsText(TextDataFormat.Rtf))
+                return false;
+            if (Clipboard.ContainsImage()) return true;
+            if (!Clipboard.ContainsFileDropList()) return false;
+            var files = Clipboard.GetFileDropList();
+            return files.Count > 0 && files.Cast<string>().All(f => File.Exists(f) && NoteImages.IsSupportedImageFile(f));
+        }
+        catch (ExternalException)
+        {
+            return false;
+        }
+    }
+
+    private bool TryPasteImage()
+    {
+        if (_current is null) return false;
+        try
+        {
+            if (Clipboard.ContainsText(TextDataFormat.UnicodeText) || Clipboard.ContainsText(TextDataFormat.Rtf))
+                return false;
+
+            if (Clipboard.ContainsImage())
+            {
+                using var img = Clipboard.GetImage();
+                if (img is null) return false;
+                InsertImage(img);
+                return true;
+            }
+
+            if (Clipboard.ContainsFileDropList())
+            {
+                var files = Clipboard.GetFileDropList().Cast<string>().ToList();
+                if (files.Count == 0 || !files.All(f => File.Exists(f) && NoteImages.IsSupportedImageFile(f)))
+                    return false;
+
+                bool insertedAny = false;
+                foreach (var file in files)
+                {
+                    using var img = NoteImages.LoadImageUnlocked(file);
+                    if (img is null) continue;
+                    InsertImage(img);
+                    insertedAny = true;
+                }
+                return insertedAny;
+            }
+        }
+        catch (ExternalException)
+        {
+            return false;
+        }
+        return false;
+    }
+
+    private void InsertImage(Image original)
+    {
+        if (_current is null) return;
+
+        var (selFamily, selSize) = RichTextFormatting.GetFont(_body);
+        var selColor = RichTextFormatting.GetColor(_body) ?? _noteFore;
+        string family = AvailableFont(selFamily ?? _noteFamily);
+        float size = Math.Clamp(selSize ?? _noteSize, 6f, 72f);
+
+        var (imageId, rtf) = NoteImages.CreateThumbnailAndRtf(original);
+        try
+        {
+            _store.SaveImage(_current, imageId, original);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            UpdateStatus("⚠ Impossible d'enregistrer l'image : " + e.Message);
+            return;
+        }
+
+        _body.SelectedRtf = rtf;
+
+        // Restaure police et couleur au point d'insertion juste après la miniature.
+        using (var font = new Font(family, size, FontStyle.Regular))
+            _body.SelectionFont = font;
+        _body.SelectionColor = selColor;
+
+        _richTextDirty = true;
+        MarkDirty();
+        UpdateStatus("Image collée");
+    }
+
+    private (Bitmap? image, string? imageId) ResolveImageAt(int charIndex)
+    {
+        if (_current is null || charIndex < 0 || charIndex >= _body.TextLength)
+            return (null, null);
+
+        string singleRtf = _body.GetSingleCharRtf(charIndex);
+        string? imageId = NoteImages.TryExtractImageId(singleRtf);
+        if (imageId is not null)
+        {
+            bool hadFolder = _current.ImageFolder is not null;
+            string? path = _store.FindImagePath(_current, imageId);
+            if (!hadFolder && _current.ImageFolder is not null)
+                TrySave(_current, touch: false);
+            if (path is not null)
+            {
+                var full = NoteImages.LoadImageUnlocked(path);
+                if (full is not null) return (full, imageId);
+            }
+        }
+
+        var fallback = NoteImages.TryExtractThumbnailBitmap(singleRtf);
+        return (fallback, imageId);
+    }
+
+    private void OpenImageViewer(int charIndex)
+    {
+        var (bmp, imageId) = ResolveImageAt(charIndex);
+        if (bmp is null) return;
+        string fileName = imageId is null ? "capture.png" : $"capture-{imageId[..Math.Min(8, imageId.Length)]}.png";
+        using var viewer = new ImageViewerForm(bmp, fileName) { Icon = Icon };
+        viewer.ShowDialog(this);
+    }
+
+    private void CopyImageAt(int charIndex)
+    {
+        var (bmp, _) = ResolveImageAt(charIndex);
+        if (bmp is null) return;
+        using (bmp)
+        {
+            try
+            {
+                Clipboard.SetImage(bmp);
+                UpdateStatus("Image copiée dans le presse-papiers");
+            }
+            catch (ExternalException)
+            {
+                UpdateStatus("⚠ Presse-papiers indisponible");
+            }
+        }
+    }
+
+    private void SaveImageAt(int charIndex)
+    {
+        var (bmp, _) = ResolveImageAt(charIndex);
+        if (bmp is null) return;
+        using (bmp)
+        {
+            using var dialog = new SaveFileDialog
+            {
+                Title = "Enregistrer l'image",
+                Filter = "Image PNG (*.png)|*.png",
+                DefaultExt = "png",
+                FileName = DateTime.Now.ToString("'capture-'yyyy-MM-dd HH'h'mm", CultureInfo.InvariantCulture) + ".png",
+                AddToRecent = false,
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            try
+            {
+                NoteImages.SavePngAtomic(bmp, dialog.FileName);
+                UpdateStatus("Image enregistrée");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, "Impossible d'enregistrer l'image :\n" + e.Message,
+                    "Enregistrer l'image", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+    }
+
+    private void DeleteImageAt(int charIndex)
+    {
+        if (_current is null || charIndex < 0 || charIndex >= _body.TextLength) return;
+        _body.DeleteCharAt(charIndex);
+        _richTextDirty = true;
+        MarkDirty();
+        UpdateStatus("Image supprimée");
     }
 
     private void EditFromMenu(Action edit)
@@ -784,7 +992,20 @@ public sealed class MainForm : Form
             UpdateAutomaticTitle();
             MarkDirty();
         };
-        _body.SelectionChanged += (_, _) => { UpdateFormattingButtons(); UpdateFontSelectors(); };
+        _body.SelectionChanged += (_, _) =>
+        {
+            if (_body.IsInspectingSelection) return;
+            UpdateFormattingButtons();
+            UpdateFontSelectors();
+        };
+        _body.ImageLeftClicked += OpenImageViewer;
+        _body.ImageRightClicked += (idx, screenPt) =>
+        {
+            if (_current is null) return;
+            _contextImageCharIndex = idx;
+            _imageMenu.Show(screenPt);
+        };
+        _body.PasteRequested = TryPasteImage;
         _body.Leave += (_, _) => Commit();
 
         _tip.SetToolTip(_btnNew, "Nouvelle note  (Ctrl+N)");
@@ -815,6 +1036,7 @@ public sealed class MainForm : Form
         FormClosing += (_, e) =>
         {
             Commit();
+            if (_current is not null) _store.PruneUnusedImages(_current);
             RetryUnsaved();
             _dateTip.HideTip();
             if (_unsaved.Count > 0)
@@ -832,6 +1054,10 @@ public sealed class MainForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (_body.Focused && (keyData == (Keys.Control | Keys.V) || keyData == (Keys.Shift | Keys.Insert)))
+        {
+            if (TryPasteImage()) return true;
+        }
         switch (keyData)
         {
             case Keys.Control | Keys.N: NewNote(); return true;
@@ -941,7 +1167,9 @@ public sealed class MainForm : Form
     private void SelectNote(Note? n)
     {
         if (n is not null && ReferenceEquals(_current, n)) return;
+        var previous = _current;
         Commit();
+        if (previous is not null) _store.PruneUnusedImages(previous);
         _title.Hide();
         _tabTitle.Hide();
         if (n is not null) n.EnsureTabs();
@@ -1092,7 +1320,7 @@ public sealed class MainForm : Form
         if (index < 0 || index >= n.Tabs.Count) return;
         Commit();
         var tab = n.Tabs[index];
-        if (_confirmDelete.Checked && tab.Content.Trim().Length > 0)
+        if (_confirmDelete.Checked && (tab.Content.Trim().Length > 0 || NoteImages.ContainsImages(tab.RichText)))
         {
             var answer = MessageBox.Show(this,
                 $"Supprimer définitivement l'onglet « {tab.Title} » de la note « {n.Title} » ?",
@@ -1104,6 +1332,7 @@ public sealed class MainForm : Form
         n.Tabs.RemoveAt(index);
         if (n.IndexOfTab(n.ActiveTabId) < 0) n.ActiveTabId = n.Tabs[Math.Min(index, n.Tabs.Count - 1)].Id;
         TrySave(n);
+        _store.PruneUnusedImages(n);
         LoadTabContent();
         RefreshTabs();
         UpdateStatus("Onglet supprimé");
@@ -1526,10 +1755,17 @@ public sealed class MainForm : Form
     {
         var n = _current;
         if (n is null) return;
-        if (_confirmDelete.Checked)
+        int imageCount = _store.CountImages(n);
+        if (_confirmDelete.Checked || imageCount > 0)
         {
+            string detail = imageCount switch
+            {
+                0 => "Son fichier part dans la corbeille de Windows.",
+                1 => "Son fichier et son image partent dans la corbeille de Windows.",
+                _ => $"Son fichier et ses {imageCount} images partent dans la corbeille de Windows.",
+            };
             var answer = MessageBox.Show(this,
-                $"Supprimer la note « {n.Title} » ?\n\nSon fichier part dans la corbeille de Windows.",
+                $"Supprimer la note « {n.Title} » ?\n\n{detail}",
                 "Suppression", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) return;
         }
@@ -1683,6 +1919,7 @@ public sealed class MainForm : Form
             _dateTip.Dispose();
             _settingsMenu.Dispose();
             _bodyMenu.Dispose();
+            _imageMenu.Dispose();
             _tabMenu.Dispose();
         }
         base.Dispose(disposing);
@@ -1748,17 +1985,8 @@ public sealed class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        try
-        {
-            int attribute = Environment.OSVersion.Version.Build >= 22000 ? 20 : 19;
-            int on = 1;
-            DwmSetWindowAttribute(Handle, attribute, ref on, sizeof(int));
-        }
-        catch { /* thème clair de l'OS : on laisse la barre telle quelle */ }
+        Theme.ApplyDarkTitleBar(Handle);
     }
-
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
     private void ApplyUi(UiState? ui)
     {

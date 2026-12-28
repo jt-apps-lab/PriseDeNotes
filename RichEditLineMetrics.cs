@@ -9,7 +9,8 @@ namespace PriseDeNotes;
 internal sealed class RichEditLineMetrics : IDisposable
 {
     private const uint GetOleInterface = 0x043C;
-    private const int Start = 32, ClientCoordinates = 256, AllowOffClient = 512, Baseline = 24;
+    private const int Start = 32, End = 0, Top = 0, Bottom = 8, Left = 0, Right = 4,
+        ClientCoordinates = 256, AllowOffClient = 512, Baseline = 24;
     // Emplacements du contrat COM TOM (IUnknown + IDispatch + méthodes de TOM.h).
     // https://learn.microsoft.com/windows/win32/api/tom/nf-tom-itextrange-getpoint
     private const int DocumentRangeSlot = 24, RangeGetCharSlot = 9, RangeGetIndexSlot = 26,
@@ -80,6 +81,19 @@ internal sealed class RichEditLineMetrics : IDisposable
         // RichEdit borne lui-même la fin à la longueur de son texte.
         if (_range == 0 || _setRange(_range, index, index + 1) < 0) return false;
         return _getPoint(_range, Start | ClientCoordinates | AllowOffClient | Baseline, out _, out y) == 0;
+    }
+
+    /// <summary>Rectangle client de l'objet incorporé (0xFFFC) à <paramref name="index"/>, si c'en est un.</summary>
+    public bool TryGetObjectBounds(int index, out Rectangle bounds)
+    {
+        bounds = Rectangle.Empty;
+        if (_range == 0 || _setRange(_range, index, index + 1) < 0) return false;
+        if (_getChar(_range, out int ch) != 0 || ch != 0xFFFC) return false;
+        int hr1 = _getPoint(_range, Start | Top | Left | ClientCoordinates | AllowOffClient, out int x1, out int y1);
+        int hr2 = _getPoint(_range, End | Bottom | Right | ClientCoordinates | AllowOffClient, out int x2, out int y2);
+        if (hr1 != 0 || hr2 != 0 || x2 <= x1 || y2 <= y1) return false;
+        bounds = Rectangle.FromLTRB(x1, y1, x2, y2);
+        return true;
     }
 
     public void Dispose()
