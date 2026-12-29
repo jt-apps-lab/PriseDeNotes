@@ -1,151 +1,101 @@
 # Prise de notes
 
-Petite application de prise de notes en **thème sombre**, pour Windows, avec mise en forme riche et
-**onglets par note**. Aucune base de données : chaque note est un fichier JSON lisible et éditable à la main.
+Petite application de prise de notes pour Windows, avec mise en forme riche, **onglets par note**, images et thèmes.
+Aucune base de données : chaque note est un dossier contenant un fichier JSON lisible et ses images.
 
 ## Télécharger
 
 [**Télécharger PriseDeNotes**](https://github.com/jt-apps-lab/PriseDeNotes/releases/latest)
-— dernière version pour Windows : télécharge le `.zip`, décompresse-le dans un dossier, puis lance `PriseDeNotes.exe`.
-Nécessite le [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/fr-fr/download/dotnet/8.0).
+— dernière version pour Windows 64 bits : télécharge le `.zip`, décompresse-le dans un dossier, puis lance `PriseDeNotes.exe`.
+Il n'y a rien d'autre à installer : .NET est inclus dans l'exécutable.
+
+> **Tu viens de la version 1 ?** La version 2 a son propre format et son propre dossier : elle ne lit ni ne modifie
+> les notes de la version 1, et ne restaure pas ses archives. Les anciennes notes restent accessibles avec la
+> [version 1.0.0](https://github.com/jt-apps-lab/PriseDeNotes/releases/tag/v1.0.0).
 
 ## Fonctionnalités
 
-- **Notes** — liste des titres à gauche, avec glisser-déposer pour réordonner, crayon pour renommer,
-  corbeille pour supprimer, et info-bulle au survol (dates, caractères, mots, réglages).
-- **Onglets par note** — chaque note est découpée en onglets, chacun avec son propre texte :
-  le « **+ »** à droite de la barre ajoute un onglet, un **clic** l'affiche, un **glisser-déposer** le déplace,
-  un **clic droit** ouvre le menu (nouvel onglet, renommer, supprimer, déplacer).
-  Un titre en cours de saisie se valide par **Entrée** ou en cliquant ailleurs, et s'annule par **Échap**.
-  Le dernier onglet d'une note ne se supprime pas. Police et couleurs sont partagées par toute la note.
-- **Mise en forme riche** — gras, italique, souligné, barré, alignement à gauche / centré / à droite,
-  police et taille. Avec une sélection, le réglage ne touche que la sélection ; sans sélection, il s'applique à toute la note.
-- **Captures d'écran et images** — `Ctrl+V` (ou clic droit → *Coller*) insère une image ou un fichier image
-  en miniature (max `240 × 200` px). Un **clic gauche** ouvre l'aperçu en taille réelle (zoom molette, déplacement,
-  copie, enregistrement). Un **clic droit** sur la miniature propose *Agrandir*, *Copier l'image*,
-  *Enregistrer sous…* et *Supprimer l'image*. Les originaux sont conservés en haute résolution et envoyés
-  à la corbeille en même temps que la note (avec confirmation).
-- **Couleurs** — fond de la note et couleur de police choisis par note, repris dans la liste et les onglets.
-- **Recherche** — filtre la liste sur le titre et le contenu de **tous les onglets**.
-- **Vue « Voir tout »** — toutes les notes en cartes, tri par lignes ou par colonnes, recherche dans les titres et les textes.
-- **Archiver et restaurer** — dans « Voir tout », le bouton **Archiver** propose *Archiver toutes les notes*
-  ou *Passer en mode sélection* ; on y entre aussi par un **appui long** sur une carte (cartes entourées de bleu,
-  coche en haut à droite), puis un **clic** ajoute ou retire une note et **Archiver (n)** emballe le choix.
-  L'archive est un zip proposé à côté de l'exe et enregistrable ailleurs ; « Restaurer » relit un zip
-  ou un fichier `.json` : les notes importées prennent un identifiant neuf et n'écrasent jamais une note existante.
-  `Échap` quitte le mode sélection.
-- **Confort** — numéros de lignes, retour à la ligne automatique, enregistrement automatique,
-  titre de note calculé automatiquement sur les premiers mots (dès qu'on le modifie à la main, il devient fixe),
-  confirmation de suppression désactivable.
-- **Affichage** — thème sombre appliqué partout, y compris la barre de titre Windows, et dessin adapté
-  à la mise à l'échelle de l'écran (100 %, 150 %, 225 %…).
+- **Notes** — liste à gauche, à réordonner par glisser-déposer, avec filtre sur toutes les notes.
+  Le titre reprend le début du texte tant qu'on ne l'a pas modifié à la main. Enregistrement automatique.
+- **Onglets par note** — chaque onglet a son propre texte ; clic droit pour renommer ou supprimer.
+- **Mise en forme** — police, taille, gras, italique, souligné, barré, couleur du texte, surlignage, alignement,
+  listes à puces et numérotées.
+- **Rechercher et remplacer** — casse, mot entier, expression régulière, résultats surlignés.
+- **Lignes** — dupliquer, supprimer, déplacer, trier, décaler, changer la casse.
+- **Images et captures d'écran** — `Ctrl+V` insère l'image en miniature ; l'original est conservé.
+  Un clic droit propose de l'agrandir, la copier, l'enregistrer ou la supprimer.
+- **Fichiers** — ouverture de fichiers texte et RTF, export en txt ou rtf, impression.
+- **Toutes les notes** (`Ctrl+Maj+O`) — vue en cartes, avec recherche, tri, archivage en `.zip` et restauration.
+  Une note restaurée n'écrase jamais une note existante.
+- **Confort** — correcteur orthographique, zoom, retour automatique à la ligne.
+
+## Thèmes et couleurs
+
+Quatre thèmes dans **Affichage → Thème** : Graphite, Encre, Post-it clair et Post-it sombre.
+
+Les palettes de fond, de texte et de surlignage sont modifiables : un clic sur une case ouvre le sélecteur de couleur,
+un double-clic applique directement la couleur, et **Rétablir** remet celle d'origine. Une couleur de fond d'origine
+s'adapte au thème ; une couleur personnalisée (`#RRVVBB`) reste la même partout.
 
 ## Raccourcis
 
 | Touche | Action |
 | --- | --- |
-| `Ctrl` + `N` | nouvelle note |
-| `Ctrl` + `S` | enregistrer |
-| `Ctrl` + `F` | recherche |
-| `Ctrl` + `T` | nouvel onglet |
+| `Ctrl+N` · `Ctrl+T` · `F2` | nouvelle note · nouvel onglet · renommer la note |
+| `Ctrl+Tab` · `Ctrl+Maj+Tab` | onglet suivant · précédent |
+| `Ctrl+S` | enregistrer |
+| `Ctrl+F` · `Ctrl+R` ou `Ctrl+H` | rechercher · remplacer |
+| `F3` · `Maj+F3` | résultat suivant · précédent |
+| `Ctrl+Maj+F` · `Ctrl+G` | chercher dans toutes les notes · aller à la ligne |
+| `Ctrl+Z` · `Ctrl+Y` | annuler · rétablir |
+| `Ctrl+B` · `Ctrl+I` · `Ctrl+U` · `Ctrl+Maj+X` | gras · italique · souligné · barré |
+| `Ctrl+Espace` · `Ctrl+Maj+V` | effacer la mise en forme · coller sans mise en forme |
+| `Ctrl+Maj+L` · `Ctrl+Maj+N` | liste à puces · numérotée |
+| `Ctrl+D` · `Ctrl+Maj+K` · `Alt+↑` / `Alt+↓` | dupliquer · supprimer · déplacer les lignes |
+| `Tab` · `Maj+Tab` | décaler les lignes sélectionnées |
+| `Ctrl+O` · `Ctrl+Maj+S` · `Ctrl+P` | ouvrir un texte · exporter · imprimer |
+| `Ctrl+Maj+O` | voir toutes les notes, archiver, restaurer |
+| `Ctrl+molette` · `Ctrl+0` | zoom · retour à 100 % |
+| `F5` · `F7` · `Alt+Z` | date et heure · correcteur · retour à la ligne |
 
-## Version 2 (WPF)
+## Où sont les notes
 
-Le dossier [`Wpf`](Wpf) contient la réécriture en WPF, sans Windows Forms ni RichEdit. Elle a son propre format
-et son propre dossier, `%APPDATA%\PriseDeNotes2` : elle ne lit ni ne modifie les notes de la version 1.
+Dans `%APPDATA%\PriseDeNotes2\` :
+
+- `notes\<id>\` — un dossier par note : `note.json` (texte et mise en forme lisibles) et ses images PNG.
+- `reglages.json` — thème, palettes, ordre des notes et autres réglages.
+- `erreurs.log` — erreurs inattendues, s'il y en a eu.
+
+Une note supprimée part avec ses images dans la corbeille de Windows. Chaque enregistrement passe par un fichier
+temporaire remplacé d'un coup : une coupure pendant l'écriture laisse la version précédente intacte.
+
+L'option `--data <dossier>` fait travailler l'application sur un autre dossier de notes, par exemple sur une clé USB.
+
+## Compilation
+
+Le code de la version 2 est dans [`Wpf`](Wpf). Il faut le SDK **.NET 8**, sous Windows.
 
 ```
 dotnet run --project Wpf/App                      # lancer
 dotnet run --project Wpf/App -- --data <dossier>  # avec un autre dossier de notes
-dotnet test Wpf/Tests
+dotnet test Wpf/Tests                             # tests
 ```
 
-| Touche | Action |
-| --- | --- |
-| `Ctrl+F` · `Ctrl+R` ou `Ctrl+H` | rechercher · remplacer (casse, mot entier, expression régulière) |
-| `F3` · `Maj+F3` | résultat suivant · précédent |
-| `Ctrl+Maj+F` · `Ctrl+G` | chercher dans toutes les notes · aller à la ligne |
-| `Ctrl+Z` · `Ctrl+Y` | annuler · rétablir |
-| `Ctrl+Maj+V` | coller sans mise en forme |
-| `Ctrl+D` · `Ctrl+Maj+K` · `Alt+↑` / `Alt+↓` | dupliquer · supprimer · déplacer les lignes |
-| `Tab` · `Maj+Tab` | décaler les lignes sélectionnées |
-| `Ctrl+O` · `Ctrl+Maj+S` · `Ctrl+P` | ouvrir un texte · exporter (txt, rtf) · imprimer |
-| `Ctrl+molette` · `Ctrl+0` | zoom |
-| `F5` · `F7` · `Alt+Z` | date et heure · correcteur · retour à la ligne |
-
-Quatre thèmes dans **Affichage → Thème** : Graphite, Encre, Post-it clair et Post-it sombre. Une couleur de fond
-choisie dans la palette s'adapte au thème ; une couleur saisie en `#RRVVBB` reste la même partout.
-
-Une note est un dossier `notes\<id>\` : `note.json` (texte et mise en forme lisibles) et ses images PNG.
-
-## Compilation et exécution (version 1)
-
-Il faut le SDK **.NET 8** (cible `net8.0-windows`, Windows Forms).
+L'exécutable distribué, avec .NET inclus :
 
 ```
-dotnet build              # version de développement
-dotnet build -c Release   # version distribuée : bin\Release\net8.0-windows\PriseDeNotes.exe
-dotnet run
+dotnet publish Wpf/App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
 ```
 
-### Tests
+Il s'appelle `PriseDeNotes.Wpf.exe` ; il est renommé `PriseDeNotes.exe` dans le `.zip` publié.
+
+## Version 1 (Windows Forms)
+
+Le code de la version 1 est à la racine du dépôt et ses tests dans `PriseDeNotes.Tests`. Ses notes sont dans
+`%APPDATA%\PriseDeNotes\`. Sa documentation complète est dans
+[l'ancien README](https://github.com/jt-apps-lab/PriseDeNotes/blob/d24885f/README.md).
 
 ```
+dotnet run --project PriseDeNotes.csproj
 dotnet test PriseDeNotes.Tests
 ```
-
-Le projet `PriseDeNotes.Tests` (xUnit) vérifie le modèle, l'enregistrement (migration, fichiers `.tmp`,
-archive et restauration) et la fenêtre principale (numéros de ligne, renommage d'onglet, échec
-d'enregistrement…). Les tests travaillent dans un dossier temporaire et ne touchent jamais aux vraies notes ;
-ceux de la fenêtre ouvrent brièvement de vraies fenêtres et demandent donc une session Windows avec bureau.
-
-## Où sont les notes
-
-Dans `%APPDATA%\PriseDeNotes\` :
-
-- `notes\<id>.json` — une note par fichier : titre, onglets (titre, texte, texte enrichi RTF),
-  police, couleurs, dates. Les fichiers d'avant les onglets sont migrés automatiquement :
-  leur texte devient l'**onglet 1** de la note.
-- `images\<titre>_<horodatage>\` — dossier d'images originales PNG par note (nommé avec les 10 premiers
-  caractères du titre et la date/heure de création de la note, pour éviter tout écrasement).
-- `ui.json` — taille et position de la fenêtre, largeur de la colonne de gauche, réglages, ordre des notes.
-
-Une **archive** créée par « Archiver » contient un fichier `.json` par note, nommé d'après son titre :
-même format que ci-dessus, donc lisible et éditable à la main. « Restaurer » relit ces archives,
-ou des fichiers `.json` pris un par un ; chaque note importée reçoit un identifiant neuf et garde ses dates.
-Une note identique à une note déjà présente n'est pas réimportée.
-
-Un fichier illisible est ignoré au chargement et jamais supprimé ; le nombre de fichiers illisibles est
-signalé dans la barre d'état. Chaque enregistrement passe par un fichier temporaire `.tmp` remplacé
-d'un coup : une coupure pendant l'écriture laisse la version précédente intacte. Au démarrage, un `.tmp`
-complet resté après un plantage est remis en place, un `.tmp` tronqué est effacé.
-Une seule fenêtre de l'application peut être ouverte à la fois.
-Les erreurs inattendues sont consignées dans `erreurs.log` (au-delà de 1 Mo, il devient `erreurs.old.log`).
-
-## Architecture
-
-| Fichier | Rôle |
-| --- | --- |
-| `Program.cs` | point d'entrée, mode diagnostic `--diag` |
-| `MainForm.cs` | fenêtre principale : barre d'outils, liste, éditeur, onglets, enregistrement |
-| `TabStrip.cs` | barre d'onglets dessinée à la main (ajout, renommage en place, glisser-déposer, menu) |
-| `TitleListBox.cs` | liste des titres dessinée à la main (poignée, crayon, corbeille, glisser-déposer) |
-| `Note.cs` / `NoteStore.cs` | modèle note + onglets, persistance JSON et gestion des dossiers d'images |
-| `NoteImages.cs` / `NoteRichTextBox.cs` | miniatures RTF, empreintes RGB, détection de clics et collage d'images |
-| `ImageViewerForm.cs` | visionneuse sombre en taille réelle (zoom molette, déplacement, copie, export) |
-| `NotesOverviewForm.cs` | vue « Voir tout », sélection par appui long, archive et restauration |
-| `LineNumberGutter.cs` / `RichEditLineMetrics.cs` | numéros de lignes et coordonnées d'objets alignés sur les métriques réelles de RichEdit |
-| `RichTextFormatting.cs` | styles et police appliqués par messages RichEdit |
-| `Theme.cs` / `ColorButton.cs` / `DarkMenuRenderer.cs` / `DarkToolTip.cs` | palette sombre et contrôles assortis |
-
-Les contrôles particuliers sont dessinés à la main et dimensionnés d'après les métriques de la police,
-pour rester nets quelle que soit la mise à l'échelle Windows.
-
-## Diagnostic de mise en page
-
-```
-dotnet bin\Debug\net8.0-windows\PriseDeNotes.dll --diag
-```
-
-Ouvre la fenêtre, écrit un rapport (DPI, largeurs disponibles et nécessaires pour chaque texte,
-hauteurs de lignes, largeur des onglets) dans `%TMP%\prisedenotes_diag.txt`, puis se ferme.
