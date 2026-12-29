@@ -19,6 +19,8 @@ public sealed class NoteEditor : Grid
 
     private readonly Gutter _gutter;
     private readonly MatchLayer _matches;
+    private readonly LinkLayer _links;
+    private Link? _pressed;
     private readonly ScaleTransform _scale = new(1, 1);
     private NoteStore? _store;
     private Note? _note;
@@ -39,6 +41,7 @@ public sealed class NoteEditor : Grid
     /// <summary>Le contenu a été modifié par l'utilisateur.</summary>
     public event Action? Edited;
     public event Action<NoteImage>? ImageOpened;
+    public event Action<Uri>? LinkOpened;
     public event Action<string>? Failed;
 
     public NoteEditor()
@@ -51,8 +54,11 @@ public sealed class NoteEditor : Grid
         _matches = new MatchLayer(this) { IsHitTestVisible = false, ClipToBounds = true };
         SetColumn(Box, 1);
         SetColumn(_matches, 1);
+        _links = new LinkLayer(this);
+        SetColumn(_links, 1);
         Children.Add(_gutter);
         Children.Add(Box);
+        Children.Add(_links);
         Children.Add(_matches);
 
         Box.Language = System.Windows.Markup.XmlLanguage.GetLanguage("fr-FR");
@@ -69,7 +75,19 @@ public sealed class NoteEditor : Grid
         Box.PreviewMouseLeftButtonUp += (_, e) =>
         {
             if (e.OriginalSource is NoteImage image && Box.Selection.Text.Length == 0) ImageOpened?.Invoke(image);
+            else if (_pressed is { } link && Box.Selection.IsEmpty && _links.At(e.GetPosition(Box)) == link) LinkOpened?.Invoke(link.Target);
+            _pressed = null;
         };
+        // Avec une touche enfoncée (Maj pour étendre la sélection…), le clic garde son rôle d'édition.
+        Box.PreviewMouseLeftButtonDown += (_, e) =>
+            _pressed = e.ClickCount == 1 && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Control ? _links.At(e.GetPosition(Box)) : null;
+        // La zone de texte impose son curseur : on passe après elle.
+        Box.AddHandler(Mouse.QueryCursorEvent, new QueryCursorEventHandler((_, e) =>
+        {
+            if (e.LeftButton == MouseButtonState.Pressed || _links.At(e.GetPosition(Box)) is null) return;
+            e.Cursor = Cursors.Hand;
+            e.Handled = true;
+        }), true);
         Box.PreviewDragOver += (_, e) =>
         {
             if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
@@ -98,7 +116,9 @@ public sealed class NoteEditor : Grid
             _note = note;
             _ink = DocumentCodec.InkFor(Themes.PaperOf(note.BackColor));
             Box.CaretBrush = new SolidColorBrush(_ink);
-            Box.Document = DocumentCodec.ToDocument(tab.Blocks, _ink, PathOf);
+            var doc = DocumentCodec.ToDocument(tab.Blocks, _ink, PathOf);
+            LinkLayer.Prepare(doc);
+            Box.Document = doc;
             Box.CaretPosition = Box.Document.ContentStart;
             _matches.Clear();
             Invalidate();
@@ -118,11 +138,15 @@ public sealed class NoteEditor : Grid
 
     public TextMap Map => _map ??= new TextMap(Box.Document);
 
+    public Link? LinkAt(Point point) => _links.At(point);
+    public Link? LinkAtCaret() => _links.AtCaret();
+
     private void Invalidate()
     {
         _map = null;
         _paragraphs = null;
         _lineOf = null;
+        _links.Refresh();
         UpdatePageWidth();
         Redraw();
     }
@@ -133,6 +157,7 @@ public sealed class NoteEditor : Grid
         _gutter.InvalidateMeasure();
         _gutter.InvalidateVisual();
         _matches.InvalidateVisual();
+        _links.InvalidateVisual();
     });
 
     // ───────────── Affichage ─────────────

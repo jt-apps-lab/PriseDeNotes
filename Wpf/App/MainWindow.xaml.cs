@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Windows;
@@ -322,6 +323,7 @@ public partial class MainWindow : Window
         Editor.Edited += () => { MarkDirty(); Find.Refresh(select: false); };
         Editor.Failed += Say;
         Editor.ImageOpened += OpenImage;
+        Editor.LinkOpened += OpenLink;
         Editor.Box.SelectionChanged += (_, _) => { SyncTools(); ShowPosition(); };
         Editor.Box.ContextMenu = new ContextMenu();
         Editor.Box.ContextMenuOpening += EditorMenu;
@@ -676,6 +678,18 @@ public partial class MainWindow : Window
         if (image.Path is { } path && File.Exists(path)) new ImageViewer(this, NoteImage.Read(path)).ShowDialog();
     }
 
+    private void OpenLink(Uri link)
+    {
+        try { Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Say("Lien impossible à ouvrir : " + e.Message); }
+    }
+
+    private void CopyLink(string address)
+    {
+        try { Clipboard.SetText(address); }
+        catch (System.Runtime.InteropServices.ExternalException) { Say("Presse-papiers indisponible"); }
+    }
+
     // ───────────── Menus contextuels ─────────────
 
     private static MenuItem Item(string label, Action run, bool enabled = true, string keys = "")
@@ -700,12 +714,18 @@ public partial class MainWindow : Window
             return;
         }
         var box = Editor.Box;
+        if ((e.CursorLeft >= 0 ? Editor.LinkAt(Mouse.GetPosition(box)) : Editor.LinkAtCaret()) is { } link)
+        {
+            menu.Add(Item("Ouvrir le lien", () => OpenLink(link.Target)));
+            menu.Add(Item("Copier l'adresse du lien", () => CopyLink(link.Target.OriginalString)));
+            menu.Add(new Separator());
+        }
         // Clic droit : le mot visé est celui sous la souris ; au clavier, celui du curseur.
         var at = e.CursorLeft >= 0 ? box.GetPositionFromPoint(new Point(e.CursorLeft, e.CursorTop), true) : box.CaretPosition;
         if (_settings.SpellCheck && at is not null && box.GetSpellingError(at) is { } error)
         {
             foreach (var word in error.Suggestions.Take(6)) menu.Add(Item(word, () => error.Correct(word)));
-            if (menu.Count == 0) menu.Add(Item("Aucune suggestion", () => { }, false));
+            if (!error.Suggestions.Any()) menu.Add(Item("Aucune suggestion", () => { }, false));
             menu.Add(Item("Ignorer ce mot", error.IgnoreAll));
             menu.Add(new Separator());
         }

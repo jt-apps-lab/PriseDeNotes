@@ -20,6 +20,8 @@ Il n'y a rien d'autre à installer : .NET est inclus dans l'exécutable.
 - **Onglets par note** — chaque onglet a son propre texte ; clic droit pour renommer ou supprimer.
 - **Mise en forme** — police, taille, gras, italique, souligné, barré, couleur du texte, surlignage, alignement,
   listes à puces et numérotées.
+- **Liens internet** — les adresses `https://…`, `http://…` et `www.…` s'affichent en bleu souligné ;
+  un clic les ouvre dans le navigateur, un clic droit permet de les copier.
 - **Rechercher et remplacer** — casse, mot entier, expression régulière, résultats surlignés.
 - **Lignes** — dupliquer, supprimer, déplacer, trier, décaler, changer la casse.
 - **Images et captures d'écran** — `Ctrl+V` insère l'image en miniature ; l'original est conservé.
