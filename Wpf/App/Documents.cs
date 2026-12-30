@@ -112,7 +112,8 @@ public static class DocumentCodec
         list.Setters.Add(new Setter(Block.PaddingProperty, new Thickness(28, 0, 0, 0)));
         doc.Resources.Add(typeof(List), list);
         foreach (var b in blocks) doc.Blocks.Add(ToBlock(b, imagePath));
-        if (doc.Blocks.Count == 0) doc.Blocks.Add(new Paragraph());
+        // Sans ligne après lui, on ne pourrait plus écrire sous un tableau.
+        if (doc.Blocks.LastBlock is null or Table) doc.Blocks.Add(new Paragraph());
         return doc;
     }
 
@@ -131,11 +132,84 @@ public static class DocumentCodec
             if (list.ListItems.Count == 0) list.ListItems.Add(new ListItem(new Paragraph()));
             return list;
         }
+        if (model.Type == "table") return ToTable(model, imagePath);
         var p = new Paragraph();
         if (Enum.TryParse<TextAlignment>(model.Align, out var align)) p.TextAlignment = align;
         foreach (var i in model.Inlines ?? new())
             if (ToInline(i, imagePath) is { } inline) p.Inlines.Add(inline);
         return p;
+    }
+
+    // Un gris moyen se voit sur tous les papiers, clairs ou sombres.
+    private static readonly Brush TableLine = Brushes.Gray;
+
+    private static Table ToTable(BlockModel model, Func<string, string?> imagePath)
+    {
+        var rows = (model.Rows ?? new()).Where(r => r.Count > 0).ToList();
+        if (rows.Count == 0) rows.Add(new() { new CellModel() });
+        var table = new Table
+        {
+            CellSpacing = 0, Margin = new Thickness(0, 4, 0, 4), BorderBrush = TableLine, BorderThickness = new Thickness(1, 1, 0, 0),
+        };
+        var guess = ColumnWeights(rows);
+        var widths = model.Columns is { } kept && kept.Count == guess.Count && kept.All(w => w is > 0 and < 100000) ? kept : guess;
+        // WPF prend ces largeurs pour des pourcentages : au-delà de 100, les dernières colonnes seraient écrasées.
+        double total = widths.Sum();
+        if (total is < 95 or > 100.01) widths = widths.Select(w => Math.Max(1, Math.Floor(1000 * w / total) / 10)).ToList();
+        foreach (var w in widths) table.Columns.Add(new TableColumn { Width = new GridLength(w, GridUnitType.Star) });
+        var group = new TableRowGroup();
+        for (int i = 0; i < rows.Count; i++) group.Rows.Add(ToRow(rows[i], imagePath, rows.Count - i));
+        table.RowGroups.Add(group);
+        return table;
+    }
+
+    public static TableRow ToRow(IEnumerable<CellModel> cells, Func<string, string?> imagePath, int rowsLeft = 1)
+    {
+        var row = new TableRow();
+        foreach (var c in cells)
+        {
+            var cell = new TableCell { Padding = new Thickness(8, 4, 8, 4), BorderBrush = TableLine, BorderThickness = new Thickness(0, 0, 1, 1) };
+            if (c.ColSpan > 1) cell.ColumnSpan = Math.Min(c.ColSpan, 100);
+            if (c.RowSpan > 1 && rowsLeft > 1) cell.RowSpan = Math.Min(c.RowSpan, rowsLeft);
+            foreach (var b in c.Blocks) cell.Blocks.Add(ToBlock(b, imagePath));
+            if (cell.Blocks.Count == 0) cell.Blocks.Add(new Paragraph());
+            row.Cells.Add(cell);
+        }
+        return row;
+    }
+
+    /// <summary>Largeurs tirées du contenu : le mot le plus long doit tenir, et une colonne très remplie ne doit pas écraser les autres.</summary>
+    private static List<double> ColumnWeights(List<List<CellModel>> rows)
+    {
+        var weights = new List<double>();
+        var taken = new List<int>();   // lignes encore occupées, colonne par colonne, par une cellule fusionnée
+        foreach (var row in rows)
+        {
+            int column = 0;
+            void Grow(int count) { while (taken.Count < count) { taken.Add(0); weights.Add(4); } }
+            var next = new List<(int Column, int Rows)>();
+            foreach (var cell in row)
+            {
+                while (column < taken.Count && taken[column] > 0) column++;
+                int span = Math.Clamp(cell.ColSpan, 1, 100);
+                Grow(column + span);
+                if (span == 1)
+                {
+                    foreach (var p in cell.Blocks.SelectMany(b => b.Paragraphs()))
+                    {
+                        var text = string.Concat((p.Inlines ?? new()).Select(i => i.Text ?? (i.Image is null ? "" : new string('x', 30))));
+                        double all = text.Length <= 30 ? text.Length : Math.Sqrt(text.Length * 30.0);
+                        int word = Math.Min(40, text.Split((char[]?)null).Max(w => w.Length));
+                        weights[column] = Math.Max(weights[column], Math.Round(Math.Max(all, word) + 3, 1));
+                    }
+                }
+                for (int i = 0; i < span; i++) next.Add((column + i, Math.Clamp(cell.RowSpan, 1, 100)));
+                column += span;
+            }
+            foreach (var (c, count) in next) taken[c] = Math.Max(taken[c], count);
+            for (int i = 0; i < taken.Count; i++) if (taken[i] > 0) taken[i]--;
+        }
+        return weights;
     }
 
     public static Inline? ToInline(InlineModel i, Func<string, string?> imagePath)
@@ -184,6 +258,12 @@ public static class DocumentCodec
             var source = NoteImage.Read(image.Path);
             c.Child = new Image { Source = source, Width = source.PixelWidth, Height = source.PixelHeight };
         }
+        // Le convertisseur RTF ne comprend pas les largeurs relatives.
+        foreach (var table in doc.Blocks.OfType<Table>())
+        {
+            double total = table.Columns.Sum(c => c.Width.Value);
+            foreach (var c in table.Columns) c.Width = new GridLength(620 * c.Width.Value / total);
+        }
         new TextRange(doc.ContentStart, doc.ContentEnd).Save(stream, DataFormats.Rtf);
     }
 
@@ -195,8 +275,11 @@ public static class DocumentCodec
 
     public static BlockModel FromBlock(Block block, Color ink) => new Reader(ink, null).Block(block).First();
 
+    public static List<CellModel> FromRow(TableRow row, Color ink) => new Reader(ink, null).Row(row);
+
     private sealed class Reader
     {
+        private bool _inTable;
         private readonly Color _ink;
         private readonly Func<BitmapSource, string?>? _import;
         public Reader(Color ink, Func<BitmapSource, string?>? import) { _ink = ink; _import = import; }
@@ -224,11 +307,30 @@ public static class DocumentCodec
                         Items = l.ListItems.Select(i => Blocks(i.Blocks)).ToList(),
                     } };
                 case Section s: return Blocks(s.Blocks);
+                case Table t when !_inTable:
+                    var rows = t.RowGroups.SelectMany(g => g.Rows).Select(Row).Where(r => r.Count > 0).ToList();
+                    if (rows.Count == 0) return Array.Empty<BlockModel>();
+                    // Relatives à l'origine, ou en pixels si l'utilisateur a tiré un bord de colonne.
+                    var widths = t.Columns.Select(c => c.Width.IsAuto ? 0 : Math.Round(c.Width.Value, 1)).ToList();
+                    return new[] { new BlockModel { Type = "table", Rows = rows, Columns = widths.Count > 0 && widths.All(w => w > 0) ? widths : null } };
                 case Table t: return t.RowGroups.SelectMany(g => g.Rows).SelectMany(r => r.Cells).SelectMany(c => Blocks(c.Blocks));
                 case BlockUIContainer { Child: { } child } when Picture(child) is { } image:
                     return new[] { new BlockModel { Inlines = new() { image } } };
                 default: return Array.Empty<BlockModel>();
             }
+        }
+
+        public List<CellModel> Row(TableRow row)
+        {
+            _inTable = true;
+            try
+            {
+                return row.Cells.Select(c => new CellModel
+                {
+                    Blocks = Blocks(c.Blocks), ColSpan = c.ColumnSpan > 1 ? c.ColumnSpan : 0, RowSpan = c.RowSpan > 1 ? c.RowSpan : 0,
+                }).ToList();
+            }
+            finally { _inTable = false; }
         }
 
         private InlineModel? Picture(UIElement? child)
@@ -286,7 +388,8 @@ public sealed class TextMap
     private readonly List<(int Offset, int Length, TextPointer Start)> _segments = new();
     public string Text { get; }
 
-    public TextMap(FlowDocument doc)
+    /// <param name="columns">Sépare les cellules d'une même ligne de tableau par une tabulation, pour l'export en texte.</param>
+    public TextMap(FlowDocument doc, bool columns = false)
     {
         var text = new System.Text.StringBuilder();
         void Add(string s, TextPointer at) { _segments.Add((text.Length, s.Length, at)); text.Append(s); }
@@ -296,7 +399,9 @@ public sealed class TextMap
                 case TextPointerContext.Text: Add(p.GetTextInRun(LogicalDirection.Forward), p); break;
                 case TextPointerContext.EmbeddedElement: Add("\uFFFC", p); break;
                 case TextPointerContext.ElementStart when p.GetAdjacentElement(LogicalDirection.Forward) is LineBreak: Add("\n", p); break;
-                case TextPointerContext.ElementEnd when p.Parent is Paragraph: Add("\n", p); break;
+                case TextPointerContext.ElementEnd when p.Parent is Paragraph end:
+                    Add(columns && end.Parent is TableCell { Parent: TableRow row } cell && end.NextBlock is null && row.Cells[^1] != cell ? "\t" : "\n", p);
+                    break;
             }
         // Le dernier paragraphe n'est pas suivi d'un saut de ligne.
         if (text.Length > 0 && text[^1] == '\n') { text.Length--; _segments.RemoveAt(_segments.Count - 1); }

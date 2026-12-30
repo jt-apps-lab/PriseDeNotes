@@ -628,7 +628,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            if (dialog.FilterIndex == 1) File.WriteAllText(dialog.FileName, Editor.Map.Text.Replace("\uFFFC", "[image]").ReplaceLineEndings());
+            if (dialog.FilterIndex == 1) File.WriteAllText(dialog.FileName, new TextMap(Editor.Box.Document, columns: true).Text.Replace("\uFFFC", "[image]").ReplaceLineEndings());
             else
             {
                 using var stream = File.Create(dialog.FileName);
@@ -721,12 +721,17 @@ public partial class MainWindow : Window
             menu.Add(new Separator());
         }
         // Clic droit : le mot visé est celui sous la souris ; au clavier, celui du curseur.
-        var at = e.CursorLeft >= 0 ? box.GetPositionFromPoint(new Point(e.CursorLeft, e.CursorTop), true) : box.CaretPosition;
+        var at = e.CursorLeft >= 0 ? Editor.PositionAt(new Point(e.CursorLeft, e.CursorTop)) : box.CaretPosition;
         if (_settings.SpellCheck && at is not null && box.GetSpellingError(at) is { } error)
         {
             foreach (var word in error.Suggestions.Take(6)) menu.Add(Item(word, () => error.Correct(word)));
             if (!error.Suggestions.Any()) menu.Add(Item("Aucune suggestion", () => { }, false));
             menu.Add(Item("Ignorer ce mot", error.IgnoreAll));
+            menu.Add(new Separator());
+        }
+        if (Editor.TableAt(at) is { } table)
+        {
+            menu.Add(Item("Supprimer le tableau", () => Editor.RemoveTable(table)));
             menu.Add(new Separator());
         }
         bool any = !box.Selection.IsEmpty;

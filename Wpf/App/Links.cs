@@ -158,7 +158,7 @@ internal sealed class LinkLayer : FrameworkElement
     /// <summary>Lien dessiné sous ce point de la zone de texte.</summary>
     public Link? At(Point point)
     {
-        if (Current.Count == 0 || _owner.Box.GetPositionFromPoint(point, true) is not { } at) return null;
+        if (Current.Count == 0 || _owner.PositionAt(point) is not { } at) return null;
         int offset = _map!.OffsetOf(at);
         return _links.FirstOrDefault(l => offset >= l.Index && offset <= l.Index + l.Length
             && Pieces(l).SelectMany(Rects).Any(r => r.Contains(point)));
@@ -171,10 +171,12 @@ internal sealed class LinkLayer : FrameworkElement
         return _links.FirstOrDefault(l => offset >= l.Index && offset <= l.Index + l.Length);
     }
 
-    protected override void OnRender(DrawingContext dc)
+    protected override void OnRender(DrawingContext dc) => _owner.Draw(() => Paint(dc));
+
+    private void Paint(DrawingContext dc)
     {
         var box = _owner.Box;
-        if (_links.Count == 0 || _map != _owner.Map || box.ActualHeight <= 0) return;
+        if (_links.Count == 0 || _map != _owner.Map) return;
         var top = box.GetPositionFromPoint(new Point(0, 0), true);
         var bottom = box.GetPositionFromPoint(new Point(box.ActualWidth, box.ActualHeight), true);
         if (top is null || bottom is null) return;

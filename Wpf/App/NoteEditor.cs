@@ -98,7 +98,7 @@ public sealed class NoteEditor : Grid
         {
             if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
             e.Handled = true;
-            if (Box.GetPositionFromPoint(e.GetPosition(Box), true) is { } at) Box.CaretPosition = at;
+            if (PositionAt(e.GetPosition(Box)) is { } at) Box.CaretPosition = at;
             InsertImageFiles(files);
         };
         DataObject.AddCopyingHandler(Box, OnCopying);
@@ -160,6 +160,32 @@ public sealed class NoteEditor : Grid
         _links.InvalidateVisual();
     });
 
+    private bool _retry;
+
+    /// <summary>
+    /// Dessine une couche. WPF le demande parfois avant d'avoir placé le texte, et refuse alors d'en donner
+    /// les positions : la couche est redessinée dès qu'il a fini.
+    /// </summary>
+    internal void Draw(Action draw)
+    {
+        if (Box.ActualHeight <= 0) return;
+        try { draw(); }
+        catch (InvalidOperationException)
+        {
+            if (_retry) return;
+            _retry = true;
+            // Priorité basse : la mise en page passe d'abord.
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { _retry = false; Redraw(); });
+        }
+    }
+
+    /// <summary>Position du texte sous ce point, ou null si le texte n'est pas encore placé.</summary>
+    internal TextPointer? PositionAt(Point point)
+    {
+        try { return Box.GetPositionFromPoint(point, true); }
+        catch (InvalidOperationException) { return null; }
+    }
+
     // ───────────── Affichage ─────────────
 
     public bool LineNumbers
@@ -191,7 +217,8 @@ public sealed class NoteEditor : Grid
         if (_wrap) { Box.Document.PageWidth = double.NaN; return; }
         // FlowDocument n'a pas de mode « sans retour » : la page prend la largeur de la plus longue ligne.
         double widest = 0;
-        foreach (var p in Paragraphs)
+        // Les cellules d'un tableau gardent leur retour à la ligne : le tableau se partage la largeur de la page.
+        foreach (var p in Paragraphs.Where(p => Up<Table>(p) is null))
         {
             double width = 0;
             foreach (var i in p.Inlines) width += WidthOf(i);
@@ -220,6 +247,15 @@ public sealed class NoteEditor : Grid
             if (b is Paragraph p) yield return p;
             else if (b is List l) foreach (var x in l.ListItems.SelectMany(i => Walk(i.Blocks))) yield return x;
             else if (b is Section s) foreach (var x in Walk(s.Blocks)) yield return x;
+            else if (b is Table t)
+                foreach (var x in t.RowGroups.SelectMany(g => g.Rows).SelectMany(r => r.Cells).SelectMany(c => Walk(c.Blocks))) yield return x;
+    }
+
+    /// <summary>L'élément de ce type qui contient celui-ci, ou lui-même.</summary>
+    private static T? Up<T>(DependencyObject? element) where T : TextElement
+    {
+        while (element is TextElement and not T) element = ((TextElement)element).Parent;
+        return element as T;
     }
 
     internal int LineOf(Paragraph? p)
@@ -275,9 +311,47 @@ public sealed class NoteEditor : Grid
         finally { Box.EndChange(); }
     }
 
-    public void DuplicateLines() => Edit(() =>
+    /// <summary>Dans un tableau, une « ligne » est une rangée entière. Null si la sélection n'est pas dans un seul tableau.</summary>
+    private List<TableRow>? SelectedRows()
     {
         var lines = SelectedParagraphs();
+        return Up<Table>(lines[0]) is { } table && lines.All(l => Up<Table>(l) == table)
+            ? lines.Select(l => Up<TableRow>(l)!).Distinct().ToList() : null;
+    }
+
+    /// <summary>Les lignes sélectionnées ; un tableau pris dans une sélection plus large compte en entier.</summary>
+    private List<Block> SelectedBlocks() => SelectedParagraphs().Select(p => (Block?)Up<Table>(p) ?? p).Distinct().ToList();
+
+    private static List<TableRow> AllRows(TableRow row) => Up<Table>(row)!.RowGroups.SelectMany(g => g.Rows).ToList();
+
+    private static void InsertRow(TableRow beside, TableRow row, bool after)
+    {
+        var rows = ((TableRowGroup)beside.Parent).Rows;
+        rows.Insert(rows.IndexOf(beside) + (after ? 1 : 0), row);
+    }
+
+    private TableRow Copy(TableRow row) => DocumentCodec.ToRow(DocumentCodec.FromRow(row, _ink), PathOf);
+
+    /// <summary>Sans ligne après lui, on ne pourrait plus écrire sous un tableau.</summary>
+    private void KeepLastLine()
+    {
+        if (Box.Document.Blocks.LastBlock is null or Table) Box.Document.Blocks.Add(new Paragraph());
+    }
+
+    public void DuplicateLines() => Edit(() =>
+    {
+        if (SelectedRows() is { } rows)
+        {
+            var last = rows[^1];
+            foreach (var row in rows)
+            {
+                var copy = Copy(row);
+                InsertRow(last, copy, after: true);
+                last = copy;
+            }
+            return;
+        }
+        var lines = SelectedBlocks();
         Block after = lines[^1];
         foreach (var p in lines)
         {
@@ -289,10 +363,16 @@ public sealed class NoteEditor : Grid
 
     public void DeleteLines() => Edit(() =>
     {
-        var lines = SelectedParagraphs();
-        int index = LineOf(lines[0]);
-        foreach (var p in lines) Remove(p);
-        if (Box.Document.Blocks.Count == 0) Box.Document.Blocks.Add(new Paragraph());
+        int index = LineOf(SelectedParagraphs()[0]);
+        if (SelectedRows() is { } rows)
+        {
+            var table = Up<Table>(rows[0])!;
+            index = LineOf(Walk(rows[0].Cells[0].Blocks).FirstOrDefault());
+            foreach (var row in rows) ((TableRowGroup)row.Parent).Rows.Remove(row);
+            if (table.RowGroups.All(g => g.Rows.Count == 0)) Remove(table);
+        }
+        else foreach (var p in SelectedBlocks()) Remove(p);
+        KeepLastLine();
         _paragraphs = null;
         _lineOf = null;
         Box.CaretPosition = Paragraphs[Math.Min(index, Paragraphs.Count - 1)].ContentStart;
@@ -313,7 +393,20 @@ public sealed class NoteEditor : Grid
     /// <summary>Déplace les lignes sélectionnées en faisant passer la ligne voisine de l'autre côté.</summary>
     public void MoveLines(bool up)
     {
-        var lines = SelectedParagraphs();
+        if (SelectedRows() is { } rows)
+        {
+            var all = AllRows(rows[0]);
+            int at = up ? all.IndexOf(rows[0]) - 1 : all.IndexOf(rows[^1]) + 1;
+            if (at < 0 || at >= all.Count) return;
+            Edit(() =>
+            {
+                InsertRow(up ? rows[^1] : rows[0], Copy(all[at]), after: up);
+                ((TableRowGroup)all[at].Parent).Rows.Remove(all[at]);
+            });
+            Reveal(Box.CaretPosition);
+            return;
+        }
+        var lines = SelectedBlocks();
         var neighbour = up ? lines[0].PreviousBlock : lines[^1].NextBlock;
         if (neighbour is null || lines.Any(l => l.SiblingBlocks != lines[0].SiblingBlocks && l.Parent != lines[0].Parent)) return;
         Edit(() =>
@@ -322,6 +415,7 @@ public sealed class NoteEditor : Grid
             if (up) lines[^1].SiblingBlocks.InsertAfter(lines[^1], copy);
             else lines[0].SiblingBlocks.InsertBefore(lines[0], copy);
             neighbour.SiblingBlocks.Remove(neighbour);
+            KeepLastLine();
         });
         Reveal(Box.CaretPosition);
     }
@@ -373,10 +467,31 @@ public sealed class NoteEditor : Grid
         bool outward = Keyboard.Modifiers == ModifierKeys.Shift;
         if (Box.Selection.Start.Paragraph?.Parent is ListItem)
             (outward ? EditingCommands.DecreaseIndentation : EditingCommands.IncreaseIndentation).Execute(null, Box);
+        else if (Up<TableCell>(Box.Selection.Start.Paragraph) is { } cell) GoToCell(cell, outward ? -1 : 1);
         else if (outward || SelectedParagraphs().Count > 1) Indent(outward);
         else InsertText("\t");
         e.Handled = true;
     }
+
+    /// <summary>Tab et Maj+Tab passent d'une cellule à l'autre ; après la dernière, on sort du tableau.</summary>
+    private void GoToCell(TableCell cell, int step)
+    {
+        var table = Up<Table>(cell)!;
+        var cells = table.RowGroups.SelectMany(g => g.Rows).SelectMany(r => r.Cells).ToList();
+        int next = cells.IndexOf(cell) + step;
+        if (next < 0) return;
+        var target = next < cells.Count ? cells[next].ContentStart : table.ElementEnd;
+        Box.CaretPosition = target.GetInsertionPosition(LogicalDirection.Forward);
+        Reveal(Box.CaretPosition);
+    }
+
+    public Table? TableAt(TextPointer? at) => Up<Table>(at?.Paragraph);
+
+    public void RemoveTable(Table table) => Edit(() =>
+    {
+        Remove(table);
+        KeepLastLine();
+    });
 
     public void InsertText(string text) => Edit(() =>
     {
@@ -394,6 +509,8 @@ public sealed class NoteEditor : Grid
         for (var p = Box.Selection.Start; p is not null && p.CompareTo(end) < 0; p = p.GetNextContextPosition(LogicalDirection.Forward))
         {
             if (p.GetPointerContext(LogicalDirection.Forward) != TextPointerContext.Text) continue;
+            // Une sélection de colonnes saute des cellules entre son début et sa fin.
+            if (!Box.Selection.Contains(p)) continue;
             int length = Math.Min(p.GetTextRunLength(LogicalDirection.Forward), p.GetOffsetToPosition(end));
             chunks.Add((p.GetPositionAtOffset(0, LogicalDirection.Backward)!, p.GetPositionAtOffset(length, LogicalDirection.Backward)!));
         }
@@ -453,12 +570,17 @@ public sealed class NoteEditor : Grid
         Reveal(range.Start);
     }
 
-    /// <summary>Remplace en partant de la fin, pour que les positions restantes restent justes. Les images sont préservées.</summary>
+    /// <summary>
+    /// Remplace en partant de la fin, pour que les positions restantes restent justes. Les images sont préservées,
+    /// et un résultat à cheval sur plusieurs cellules est ignoré : le remplacer viderait ces cellules.
+    /// </summary>
     public int ReplaceMatches(IReadOnlyList<Match> matches, Func<Match, string> replacement)
     {
         var map = Map;
         var work = matches.Where(m => !m.Value.Contains('\uFFFC'))
-            .Select(m => (Ends: map.Ends(m.Index, m.Length), Text: replacement(m))).Reverse().ToList();
+            .Select(m => (Ends: map.Ends(m.Index, m.Length), Text: replacement(m)))
+            .Where(w => Up<TableCell>(w.Ends.Start.Paragraph) == Up<TableCell>(w.Ends.End.Paragraph)
+                        && Up<Table>(w.Ends.Start.Paragraph) == Up<Table>(w.Ends.End.Paragraph)).Reverse().ToList();
         if (work.Count > 0) Edit(() => { foreach (var (ends, text) in work) Overwrite(ends.Start, ends.End, text); });
         return work.Count;
     }
@@ -491,8 +613,20 @@ public sealed class NoteEditor : Grid
     {
         var s = Box.Selection;
         var result = new List<BlockModel>();
+        Table? done = null;
         foreach (var p in Paragraphs)
         {
+            if (Up<Table>(p) is { } table)
+            {
+                if (table == done) continue;
+                // Dès qu'une cellule entière est prise, on copie un tableau ; sinon, seulement du texte.
+                if (SelectedCells(table) is { Count: > 0 } rows)
+                {
+                    done = table;
+                    result.Add(new BlockModel { Type = "table", Rows = rows });
+                    continue;
+                }
+            }
             if (p.ContentEnd.CompareTo(s.Start) < 0 || p.ContentStart.CompareTo(s.End) > 0) continue;
             var whole = DocumentCodec.FromBlock(p, _ink);
             int from = Position(p, s.Start), to = Position(p, s.End), at = 0;
@@ -505,6 +639,21 @@ public sealed class NoteEditor : Grid
                 at += length;
             }
             result.Add(new BlockModel { Align = whole.Align, Inlines = kept });
+        }
+        return result;
+    }
+
+    private List<List<CellModel>> SelectedCells(Table table)
+    {
+        var s = Box.Selection;
+        var result = new List<List<CellModel>>();
+        var only = Up<TableCell>(s.Start.Paragraph);
+        if (only is not null && only == Up<TableCell>(s.End.Paragraph)) return result;
+        foreach (var row in table.RowGroups.SelectMany(g => g.Rows))
+        {
+            var taken = row.Cells.Select(c => s.Contains(c.ContentStart.GetInsertionPosition(LogicalDirection.Forward))
+                && s.Contains(c.ContentEnd.GetInsertionPosition(LogicalDirection.Backward))).ToList();
+            if (taken.Contains(true)) result.Add(DocumentCodec.FromRow(row, _ink).Where((_, i) => taken[i]).ToList());
         }
         return result;
     }
@@ -552,6 +701,20 @@ public sealed class NoteEditor : Grid
                 e.CancelCommand();
                 Insert(FromRtf(rtf));
             }
+            else if (data.GetDataPresent(DataFormats.Html) && data.GetData(DataFormats.Html) is string html
+                     && data.GetData(DataFormats.UnicodeText) is string text && !IsAddress(text)
+                     && HtmlImport.Parse(html) is { Count: > 0 } blocks)
+            {
+                e.CancelCommand();
+                Insert(blocks);
+            }
+            else if (data.GetDataPresent(DataFormats.UnicodeText) && !data.GetDataPresent(DataFormats.Html)
+                     && data.GetData(DataFormats.UnicodeText) is string marked && MarkdownImport.Looks(marked)
+                     && MarkdownImport.Parse(marked) is { Count: > 0 } converted)
+            {
+                e.CancelCommand();
+                Insert(converted);
+            }
             else if (data.GetDataPresent(DataFormats.UnicodeText)) e.FormatToApply = DataFormats.UnicodeText;
             else if (data.GetDataPresent(DataFormats.Bitmap) && data.GetData(DataFormats.Bitmap, true) is BitmapSource image)
             {
@@ -567,8 +730,11 @@ public sealed class NoteEditor : Grid
         }
     }
 
+    /// <summary>Une adresse copiée seule : certains navigateurs y joignent un HTML qui ne montre que le titre de la page.</summary>
+    private static bool IsAddress(string text) => Links.Find(text.Trim()) is [{ Index: 0 } link] && link.Length == text.Trim().Length;
+
     /// <summary>
-    /// Texte d'une autre application : gras, italique, souligné, barré, listes et images sont gardés ;
+    /// Texte d'une autre application : gras, italique, souligné, barré, listes, tableaux et images sont gardés ;
     /// polices, tailles et couleurs non, car un texte noir serait illisible sur fond sombre.
     /// </summary>
     internal List<BlockModel> FromRtf(string rtf)
@@ -631,14 +797,34 @@ public sealed class NoteEditor : Grid
         catch (Exception e) when (NoteStore.IsIo(e)) { Failed?.Invoke("Image non enregistrée : " + e.Message); }
     }
 
-    /// <summary>Insère des blocs à la place de la sélection ; les listes deviennent des lignes à puce simples.</summary>
+    /// <summary>
+    /// Insère des blocs à la place de la sélection. Dans une liste ou une cellule, les listes deviennent
+    /// des lignes à puce simples et les tableaux des lignes séparées par des tabulations.
+    /// </summary>
     internal void Insert(IEnumerable<BlockModel> blocks) => Edit(() =>
     {
         if (!Box.Selection.IsEmpty) Box.Selection.Text = "";
         var at = Box.CaretPosition.GetInsertionPosition(LogicalDirection.Forward);
-        bool first = true;
-        foreach (var p in Flatten(blocks))
+        bool first = true, untouched = true;
+        Paragraph? rest = null;
+        bool nested = at.Paragraph?.Parent is ListItem or TableCell;
+        foreach (var p in nested ? Flatten(blocks) : blocks)
         {
+            if (p.Type != "p")
+            {
+                // La ligne du curseur est coupée en deux, et le bloc se place entre les deux moitiés.
+                rest = at.InsertParagraphBreak().Paragraph!;
+                var head = rest.PreviousBlock;
+                rest.SiblingBlocks.InsertBefore(rest, DocumentCodec.ToBlock(p, PathOf));
+                // Une ligne vide est remplacée, sauf si elle est la seule place pour écrire au-dessus d'un tableau.
+                if (untouched && head is Paragraph && IsBlank(head) && (p.Type != "table" || head.PreviousBlock is not (null or Table))) Remove(head);
+                at = rest.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+                first = true;
+                untouched = false;
+                continue;
+            }
+            untouched = false;
+            rest = null;
             if (!first) at = at.InsertParagraphBreak();
             if (p.Align is not null && at.Paragraph is { } target && Enum.TryParse<TextAlignment>(p.Align, out var align)
                 && (!first || target.Inlines.Count == 0)) target.TextAlignment = align;
@@ -665,14 +851,31 @@ public sealed class NoteEditor : Grid
                     case LineBreak: at = new LineBreak(at).ElementEnd; break;
                 }
         }
-        Box.CaretPosition = at.GetInsertionPosition(LogicalDirection.Backward);
+        if (rest?.NextBlock is Paragraph below && IsBlank(rest))
+        {
+            Remove(rest);
+            at = below.ContentStart;
+        }
+        Box.CaretPosition = at.GetInsertionPosition(rest is null ? LogicalDirection.Backward : LogicalDirection.Forward);
     });
+
+    private static bool IsBlank(Block block) => new TextRange(block.ContentStart, block.ContentEnd).IsEmpty;
 
     private static IEnumerable<BlockModel> Flatten(IEnumerable<BlockModel> blocks)
     {
         foreach (var b in blocks)
         {
             if (b.Type == "p") { yield return b; continue; }
+            if (b.Type == "table")
+            {
+                foreach (var row in b.Rows ?? new())
+                    yield return new BlockModel
+                    {
+                        Inlines = row.SelectMany((c, i) => Flatten(c.Blocks).SelectMany((p, k) =>
+                            (p.Inlines ?? new()).Prepend(new InlineModel { Text = k > 0 ? " " : i > 0 ? "\t" : "" }))).Where(i => i.Text != "").ToList(),
+                    };
+                continue;
+            }
             int n = 0;
             foreach (var item in b.Items ?? new())
             {
@@ -710,9 +913,10 @@ public sealed class NoteEditor : Grid
         protected override Size MeasureOverride(Size available) =>
             new(Number(Math.Max(100, _owner.Paragraphs.Count), Brushes.Gray).Width + 18, 0);
 
-        protected override void OnRender(DrawingContext dc)
+        protected override void OnRender(DrawingContext dc) => _owner.Draw(() => Paint(dc));
+
+        private void Paint(DrawingContext dc)
         {
-            if (!_owner.Box.IsArrangeValid || _owner.Box.ActualHeight <= 0) return;
             var lines = _owner.Paragraphs;
             // Tirés de la couleur du texte : lisibles sur tous les papiers.
             var lit = new SolidColorBrush(_owner._ink);
@@ -720,6 +924,8 @@ public sealed class NoteEditor : Grid
             int current = _owner.LineOf(_owner.Box.CaretPosition.Paragraph);
             for (int i = _owner.FirstVisible(); i < lines.Count; i++)
             {
+                // Les cellules d'une rangée sont côte à côte : seule la première porte des numéros.
+                if (Up<TableCell>(lines[i]) is { Parent: TableRow row } cell && row.Cells[0] != cell) continue;
                 var r = lines[i].ContentStart.GetCharacterRect(LogicalDirection.Forward);
                 if (r.IsEmpty) continue;
                 if (r.Top > ActualHeight) break;
@@ -746,11 +952,13 @@ public sealed class NoteEditor : Grid
 
         public void Clear() { _map = null; _found = Array.Empty<Match>(); InvalidateVisual(); }
 
-        protected override void OnRender(DrawingContext dc)
+        protected override void OnRender(DrawingContext dc) => _owner.Draw(() => Paint(dc));
+
+        private void Paint(DrawingContext dc)
         {
             var box = _owner.Box;
             // Le texte a changé depuis la recherche : les positions ne valent plus rien.
-            if (_map is null || _map != _owner._map || box.ActualHeight <= 0) return;
+            if (_map is null || _map != _owner._map) return;
             var top = box.GetPositionFromPoint(new Point(0, 0), true);
             var bottom = box.GetPositionFromPoint(new Point(box.ActualWidth, box.ActualHeight), true);
             if (top is null || bottom is null) return;
@@ -767,12 +975,31 @@ public sealed class NoteEditor : Grid
                 var brush = m == _current ? one : all;
                 if (Math.Abs(a.Top - b.Top) < a.Height / 2)
                     dc.DrawRectangle(brush, null, new Rect(new Point(a.Left, Math.Min(a.Top, b.Top)), new Point(Math.Max(b.Right, a.Left), Math.Max(a.Bottom, b.Bottom))));
+                else if (Up<Table>(range.Start.Paragraph) is not null || Up<Table>(range.End.Paragraph) is not null)
+                    foreach (var r in Rects(range)) dc.DrawRectangle(brush, null, r);
                 else
                 {
                     dc.DrawRectangle(brush, null, new Rect(a.Left, a.Top, Math.Max(0, box.ViewportWidth - a.Left), a.Height));
                     dc.DrawRectangle(brush, null, new Rect(8, b.Top, Math.Max(0, b.Right - 8), b.Height));
                 }
             }
+        }
+
+        /// <summary>Un rectangle par ligne affichée : dans un tableau, une ligne s'arrête au bord de sa cellule.</summary>
+        private static List<Rect> Rects(TextRange range)
+        {
+            var lines = new List<Rect>();
+            for (var p = range.Start; p is not null && p.CompareTo(range.End) < 0; p = p.GetNextInsertionPosition(LogicalDirection.Forward))
+            {
+                if (p.GetNextInsertionPosition(LogicalDirection.Forward) is not { } next) break;
+                var a = p.GetCharacterRect(LogicalDirection.Forward);
+                var b = next.GetCharacterRect(LogicalDirection.Backward);
+                if (a.IsEmpty || b.IsEmpty || Math.Abs(a.Top - b.Top) > 1 || b.Right < a.Left || p.Paragraph != next.Paragraph) continue;
+                var r = new Rect(a.TopLeft, b.BottomRight);
+                if (lines.Count > 0 && Math.Abs(lines[^1].Top - r.Top) < 1 && Math.Abs(lines[^1].Right - r.Left) < 2) lines[^1] = Rect.Union(lines[^1], r);
+                else lines.Add(r);
+            }
+            return lines;
         }
     }
 }

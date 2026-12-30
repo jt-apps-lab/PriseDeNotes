@@ -34,17 +34,32 @@ public sealed record InlineModel
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Back { get; init; }
 }
 
-/// <summary>Un paragraphe (« p ») ou une liste (« ul », « ol ») dont chaque élément contient des blocs.</summary>
+/// <summary>Une cellule de tableau. Un tableau n'en contient jamais un autre.</summary>
+public sealed class CellModel
+{
+    public List<BlockModel> Blocks { get; set; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int ColSpan { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int RowSpan { get; set; }
+}
+
+/// <summary>Un paragraphe (« p »), une liste (« ul », « ol ») dont chaque élément contient des blocs, ou un tableau (« table »).</summary>
 public sealed class BlockModel
 {
     public string Type { get; set; } = "p";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Align { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<InlineModel>? Inlines { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<List<BlockModel>>? Items { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<List<CellModel>>? Rows { get; set; }
+    /// <summary>Largeurs relatives des colonnes ; null pour les déduire du contenu.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<double>? Columns { get; set; }
 
-    /// <summary>Les paragraphes du bloc, listes comprises.</summary>
-    public IEnumerable<BlockModel> Paragraphs() =>
-        Type == "p" ? new[] { this } : (Items ?? new()).SelectMany(i => i).SelectMany(b => b.Paragraphs());
+    /// <summary>Les paragraphes du bloc, listes et tableaux compris.</summary>
+    public IEnumerable<BlockModel> Paragraphs() => Type switch
+    {
+        "p" => new[] { this },
+        "table" => (Rows ?? new()).SelectMany(r => r).SelectMany(c => c.Blocks).SelectMany(b => b.Paragraphs()),
+        _ => (Items ?? new()).SelectMany(i => i).SelectMany(b => b.Paragraphs()),
+    };
 }
 
 public sealed class NoteTab : Observable
@@ -125,6 +140,13 @@ public sealed class Note : Observable
         {
             b.Inlines?.RemoveAll(i => i is null);
             if (b.Items is not null) b.Items = b.Items.Where(i => i is not null).Select(Clean).ToList();
+            if (b.Rows is null) continue;
+            b.Rows.RemoveAll(r => r is null);
+            foreach (var row in b.Rows)
+            {
+                row.RemoveAll(c => c is null);
+                foreach (var cell in row) cell.Blocks = Clean(cell.Blocks);
+            }
         }
         return kept;
     }

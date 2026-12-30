@@ -20,6 +20,12 @@ Il n'y a rien d'autre à installer : .NET est inclus dans l'exécutable.
 - **Onglets par note** — chaque onglet a son propre texte ; clic droit pour renommer ou supprimer.
 - **Mise en forme** — police, taille, gras, italique, souligné, barré, couleur du texte, surlignage, alignement,
   listes à puces et numérotées.
+- **Collage depuis le web ou Word** — titres (depuis le web), gras, italique, souligné, barré, listes et tableaux sont conservés.
+  Les couleurs et polices d'origine ne le sont pas, pour rester lisible sur tous les thèmes, et les images d'une page web
+  ne sont pas téléchargées. Le Markdown (`**gras**`, `| a | b |`…), que donne souvent le bouton « Copier » des assistants,
+  est mis en forme lui aussi. `Ctrl+Maj+V` colle le texte seul.
+- **Tableaux** — les cellules se modifient directement ; `Tab` passe à la suivante, et dupliquer, supprimer ou déplacer
+  les lignes agit sur la rangée. Un clic droit permet de supprimer le tableau.
 - **Liens internet** — les adresses `https://…`, `http://…` et `www.…` s'affichent en bleu souligné ;
   un clic les ouvre dans le navigateur, un clic droit permet de les copier.
 - **Rechercher et remplacer** — casse, mot entier, expression régulière, résultats surlignés.
